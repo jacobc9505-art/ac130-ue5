@@ -159,15 +159,18 @@ bool UAC130WeaponComponent::FireSingleShot()
 	const FAC130WeaponSpec Spec = ResolveWeaponSpec(CurrentWeapon);
 	const float SpeedCm = FMath::Max(1000.0f, Spec.ProjectileSpeedCmPerSec);
 	const float DistanceCm = FVector::Dist(SpawnLocation, TargetLocation);
-	const float EstTimeSec = DistanceCm / SpeedCm;
+	const float ExpectedTofSec = FMath::Max(0.05f, DistanceCm / SpeedCm);
 
-	// Compensate ballistic gravity drop so rounds land on the reticle point
+	// Exact ballistic launch velocity so P(ExpectedTofSec) == TargetLocation under gravity
 	constexpr float GravityCmPerSecSq = 980.0f;
-	const FVector CompensatedTarget = TargetLocation + FVector(0.0f, 0.0f, 0.5f * GravityCmPerSecSq * EstTimeSec * EstTimeSec);
-	FVector LaunchDir = (CompensatedTarget - SpawnLocation).GetSafeNormal();
+	FVector InitialVelocity = (TargetLocation - SpawnLocation) / ExpectedTofSec
+		+ FVector(0.0f, 0.0f, 0.5f * GravityCmPerSecSq * ExpectedTofSec);
+
 	if (Spec.SpreadDeg > 0.0f)
 	{
-		LaunchDir = FMath::VRandCone(LaunchDir, FMath::DegreesToRadians(Spec.SpreadDeg));
+		const float LaunchSpeed = InitialVelocity.Size();
+		const FVector SpreadDir = FMath::VRandCone(InitialVelocity.GetSafeNormal(), FMath::DegreesToRadians(Spec.SpreadDeg));
+		InitialVelocity = SpreadDir * LaunchSpeed;
 	}
 
 	UClass* ClassToSpawn = ProjectileClass ? ProjectileClass.Get() : AAC130Projectile::StaticClass();
@@ -176,14 +179,14 @@ bool UAC130WeaponComponent::FireSingleShot()
 	SpawnParams.Instigator = Cast<APawn>(GetOwner());
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	AAC130Projectile* Projectile = World->SpawnActor<AAC130Projectile>(ClassToSpawn, SpawnLocation, LaunchDir.Rotation(), SpawnParams);
+	AAC130Projectile* Projectile = World->SpawnActor<AAC130Projectile>(ClassToSpawn, SpawnLocation, InitialVelocity.Rotation(), SpawnParams);
 	if (!Projectile)
 	{
 		return false;
 	}
 
 	Projectile->OnProjectileImpact.AddDynamic(this, &UAC130WeaponComponent::HandleProjectileImpact);
-	Projectile->InitializeProjectile(Spec, LaunchDir * SpeedCm);
+	Projectile->InitializeProjectile(Spec, InitialVelocity, TargetLocation, ExpectedTofSec);
 
 	State->CurrentAmmo = FMath::Max(0, State->CurrentAmmo - 1);
 	State->FireCooldownRemaining = Spec.FireIntervalSec;
@@ -308,9 +311,30 @@ bool UAC130WeaponComponent::ResolveAimOriginAndTarget(FVector& OutSpawnLocation,
 		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(AC130WeaponAimTrace), true);
 		QueryParams.AddIgnoredActor(GunshipPawn);
 
-		if (World->LineTraceSingleByChannel(Hit, CamLoc, TraceEnd, ECC_Visibility, QueryParams))
+		bool bHit = World->LineTraceSingleByChannel(Hit, CamLoc, TraceEnd, ECC_Visibility, QueryParams);
+		if (!bHit)
+		{
+			FCollisionObjectQueryParams ObjParams;
+			ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+			ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+			bHit = World->LineTraceSingleByObjectType(Hit, CamLoc, TraceEnd, ObjParams, QueryParams);
+		}
+
+		if (bHit)
 		{
 			OutTargetLocation = Hit.ImpactPoint;
+			return true;
+		}
+	}
+
+	// Ground-plane ray intersection fallback if no collision hit
+	if (CamForward.Z < -0.01f)
+	{
+		const float GroundZ = GunshipPawn->OrbitCenter.Z;
+		const float RayT = (GroundZ - CamLoc.Z) / CamForward.Z;
+		if (RayT > 0.0f)
+		{
+			OutTargetLocation = CamLoc + CamForward * FMath::Clamp(RayT, 100.0f, AimTraceRangeCm);
 			return true;
 		}
 	}

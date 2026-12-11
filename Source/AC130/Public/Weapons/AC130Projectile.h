@@ -5,6 +5,8 @@
 #include "Weapons/AC130WeaponTypes.h"
 #include "AC130Projectile.generated.h"
 
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
 class USceneComponent;
 class UStaticMeshComponent;
 
@@ -20,7 +22,7 @@ public:
 
 	virtual void Tick(float DeltaTime) override;
 
-	void InitializeProjectile(const FAC130WeaponSpec& InSpec, const FVector& InInitialVelocity);
+	void InitializeProjectile(const FAC130WeaponSpec& InSpec, const FVector& InInitialVelocity, const FVector& InTargetLocation, float InExpectedFlightTimeSec);
 
 	UPROPERTY(BlueprintAssignable, Category = "AC130|Weapons")
 	FAC130OnProjectileImpact OnProjectileImpact;
@@ -38,18 +40,27 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> TracerMesh;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> BaseVisualMaterial = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> DynamicVisualMaterial = nullptr;
+
 private:
 	EAC130WeaponType WeaponType = EAC130WeaponType::Cannon25mm;
 	FVector Velocity = FVector::ZeroVector;
+	FVector TargetImpactLocation = FVector::ZeroVector;
+	float ExpectedFlightTimeSec = 2.0f;
 	float BlastRadiusCm = 250.0f;
 	float BaseDamage = 35.0f;
-	float BlastDurationSec = 0.55f;
-	float TracerScale = 2.0f;
+	float BlastDurationSec = 1.25f;
+	float TracerScale = 1.8f;
 
 	bool bHasImpacted = false;
 	float FlightElapsedSec = 0.0f;
 	float ImpactElapsedSec = 0.0f;
 
+	void ApplyBrightVisualMaterial(const FLinearColor& BrightColor);
 	void HandleImpact(const FVector& ImpactPoint, AActor* HitActor);
 	void UpdateBlastFlash(float DeltaTime);
 };

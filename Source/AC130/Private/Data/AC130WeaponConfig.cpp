@@ -36,8 +36,8 @@ FAC130WeaponSpec UAC130WeaponConfig::GetDefaultSpec(EAC130WeaponType Type)
 		Spec.BaseDamage = 120.0f;
 		Spec.SpreadDeg = 0.18f;
 		Spec.bAutomatic = true;
-		Spec.TracerScale = 3.4f;
-		Spec.BlastDurationSec = 0.85f;
+		Spec.TracerScale = 2.4f;
+		Spec.BlastDurationSec = 1.25f;
 		break;
 
 	case EAC130WeaponType::Howitzer105mm:
@@ -51,8 +51,8 @@ FAC130WeaponSpec UAC130WeaponConfig::GetDefaultSpec(EAC130WeaponType Type)
 		Spec.BaseDamage = 400.0f;
 		Spec.SpreadDeg = 0.08f;
 		Spec.bAutomatic = false;
-		Spec.TracerScale = 5.5f;
-		Spec.BlastDurationSec = 1.20f;
+		Spec.TracerScale = 3.2f;
+		Spec.BlastDurationSec = 1.55f;
 		break;
 
 	case EAC130WeaponType::Cannon25mm:
@@ -67,8 +67,8 @@ FAC130WeaponSpec UAC130WeaponConfig::GetDefaultSpec(EAC130WeaponType Type)
 		Spec.BaseDamage = 35.0f;
 		Spec.SpreadDeg = 0.35f;
 		Spec.bAutomatic = true;
-		Spec.TracerScale = 2.0f;
-		Spec.BlastDurationSec = 0.55f;
+		Spec.TracerScale = 1.8f;
+		Spec.BlastDurationSec = 0.90f;
 		break;
 	}
 
