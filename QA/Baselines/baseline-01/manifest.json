@@ -1,0 +1,102 @@
+{
+    "baseline":  "baseline-01",
+    "approved_by":  "Jacob Cooper",
+    "source_branch":  "feat/graybox-baseline-polish",
+    "source_commit":  "25e4dff209911c6974a5ed73cca5d578e8999973",
+    "map":  "/Game/AC130/Maps/L_AC130_TestRange",
+    "engine_version":  "5.9.0-61469031+++UE5+Release-5.9",
+    "resolution_full":  [
+                            1920,
+                            1080
+                        ],
+    "resolution_512px":  [
+                             512,
+                             288
+                         ],
+    "captures":  [
+                     {
+                         "name":  "AC130_CamBookmark_01_OrbitHigh",
+                         "file":  "AC130_CamBookmark_01_OrbitHigh.png",
+                         "fov_deg":  38,
+                         "avg_luma":  171.8,
+                         "resolution_512px":  [
+                                                  512,
+                                                  288
+                                              ],
+                         "bytes":  38005,
+                         "location_cm":  [
+                                             100000,
+                                             0,
+                                             100000
+                                         ],
+                         "rotation_pry_deg":  [
+                                                  -45,
+                                                  180,
+                                                  0
+                                              ]
+                     },
+                     {
+                         "name":  "AC130_CamBookmark_02_OrbitZoomed",
+                         "file":  "AC130_CamBookmark_02_OrbitZoomed.png",
+                         "fov_deg":  12,
+                         "avg_luma":  173.3,
+                         "resolution_512px":  [
+                                                  512,
+                                                  288
+                                              ],
+                         "bytes":  37314,
+                         "location_cm":  [
+                                             100000,
+                                             0,
+                                             100000
+                                         ],
+                         "rotation_pry_deg":  [
+                                                  -45,
+                                                  180,
+                                                  0
+                                              ]
+                     },
+                     {
+                         "name":  "AC130_CamBookmark_03_OrbitOpposite",
+                         "file":  "AC130_CamBookmark_03_OrbitOpposite.png",
+                         "fov_deg":  38,
+                         "avg_luma":  171.4,
+                         "resolution_512px":  [
+                                                  512,
+                                                  288
+                                              ],
+                         "bytes":  31585,
+                         "location_cm":  [
+                                             -100000,
+                                             0,
+                                             100000
+                                         ],
+                         "rotation_pry_deg":  [
+                                                  -45,
+                                                  0,
+                                                  0
+                                              ]
+                     },
+                     {
+                         "name":  "AC130_CamBookmark_04_Overview",
+                         "file":  "AC130_CamBookmark_04_Overview.png",
+                         "fov_deg":  45,
+                         "avg_luma":  171.5,
+                         "resolution_512px":  [
+                                                  512,
+                                                  288
+                                              ],
+                         "bytes":  32803,
+                         "location_cm":  [
+                                             -60000,
+                                             -60000,
+                                             60000
+                                         ],
+                         "rotation_pry_deg":  [
+                                                  -35.264,
+                                                  45,
+                                                  0
+                                              ]
+                     }
+                 ]
+}
