@@ -23,7 +23,7 @@ public:
 	float BankAngleDeg = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (ClampMin = "1.0", ClampMax = "170.0"))
-	float DefaultFOV = 60.0f;
+	float DefaultFOV = 38.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (ClampMin = "1.0", ClampMax = "170.0"))
 	float MinFOV = 10.0f;

@@ -30,6 +30,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<UInputAction> ZoomAction = nullptr;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<UInputAction> IA_CycleSensorMode = nullptr;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input", meta = (ClampMin = "0.1"))
 	float ZoomStepDeg = 5.0f;
 
@@ -39,4 +42,5 @@ protected:
 private:
 	void HandleSlewInput(const FInputActionValue& Value);
 	void HandleZoomInput(const FInputActionValue& Value);
+	void HandleCycleSensorModeInput(const FInputActionValue& Value);
 };

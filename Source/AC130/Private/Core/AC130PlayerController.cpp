@@ -6,6 +6,8 @@
 #include "InputAction.h"
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
+#include "Sensors/AC130SensorComponent.h"
+#include "Sensors/AC130SensorTypes.h"
 
 AAC130PlayerController::AAC130PlayerController()
 {
@@ -41,6 +43,10 @@ void AAC130PlayerController::SetupInputComponent()
 		if (ZoomAction)
 		{
 			EnhancedInput->BindAction(ZoomAction, ETriggerEvent::Triggered, this, &AAC130PlayerController::HandleZoomInput);
+		}
+		if (IA_CycleSensorMode)
+		{
+			EnhancedInput->BindAction(IA_CycleSensorMode, ETriggerEvent::Started, this, &AAC130PlayerController::HandleCycleSensorModeInput);
 		}
 	}
 }
@@ -86,6 +92,30 @@ void AAC130PlayerController::PlayerTick(float DeltaTime)
 	{
 		GunshipPawn->ResetSlew();
 	}
+
+	if (UAC130SensorComponent* SensorComp = GunshipPawn->GetSensorComponent())
+	{
+		if (WasInputKeyJustPressed(EKeys::V))
+		{
+			SensorComp->CycleSensorMode();
+		}
+		else if (WasInputKeyJustPressed(EKeys::One))
+		{
+			SensorComp->SetSensorMode(EAC130SensorMode::Daylight);
+		}
+		else if (WasInputKeyJustPressed(EKeys::Two))
+		{
+			SensorComp->SetSensorMode(EAC130SensorMode::FLIR_WhiteHot);
+		}
+		else if (WasInputKeyJustPressed(EKeys::Three))
+		{
+			SensorComp->SetSensorMode(EAC130SensorMode::FLIR_BlackHot);
+		}
+		else if (WasInputKeyJustPressed(EKeys::Four))
+		{
+			SensorComp->SetSensorMode(EAC130SensorMode::NVG);
+		}
+	}
 }
 
 void AAC130PlayerController::HandleSlewInput(const FInputActionValue& Value)
@@ -103,5 +133,16 @@ void AAC130PlayerController::HandleZoomInput(const FInputActionValue& Value)
 	{
 		const float ZoomInput = Value.Get<float>();
 		GunshipPawn->AdjustZoom(-ZoomInput * ZoomStepDeg);
+	}
+}
+
+void AAC130PlayerController::HandleCycleSensorModeInput(const FInputActionValue& Value)
+{
+	if (AAC130GunshipPawn* GunshipPawn = GetPawn<AAC130GunshipPawn>())
+	{
+		if (UAC130SensorComponent* SensorComp = GunshipPawn->GetSensorComponent())
+		{
+			SensorComp->CycleSensorMode();
+		}
 	}
 }

@@ -2,6 +2,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Data/AC130OrbitConfig.h"
+#include "Sensors/AC130SensorComponent.h"
 
 namespace AC130OrbitDefaults
 {
@@ -9,7 +10,7 @@ namespace AC130OrbitDefaults
 	constexpr float AltitudeCm = 100000.0f;
 	constexpr float AngularSpeedDegPerSec = 5.0f;
 	constexpr float BankAngleDeg = 0.0f;
-	constexpr float DefaultFOV = 60.0f;
+	constexpr float DefaultFOV = 38.0f;
 	constexpr float MinFOV = 10.0f;
 	constexpr float MaxFOV = 90.0f;
 	constexpr float MaxSlewOffsetCm = 50000.0f;
@@ -25,6 +26,8 @@ AAC130GunshipPawn::AAC130GunshipPawn()
 	SensorCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("SensorCamera"));
 	SensorCamera->SetupAttachment(OrbitRoot);
 	SensorCamera->bUsePawnControlRotation = false;
+
+	SensorComponent = CreateDefaultSubobject<UAC130SensorComponent>(TEXT("SensorComponent"));
 }
 
 void AAC130GunshipPawn::BeginPlay()

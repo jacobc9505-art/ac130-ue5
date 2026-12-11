@@ -5,6 +5,7 @@
 #include "AC130GunshipPawn.generated.h"
 
 class UAC130OrbitConfig;
+class UAC130SensorComponent;
 class UCameraComponent;
 class USceneComponent;
 
@@ -49,12 +50,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AC130|Camera")
 	float GetCurrentFOV() const { return CurrentFOV; }
 
+	UFUNCTION(BlueprintPure, Category = "AC130|Camera")
+	UCameraComponent* GetSensorCamera() const { return SensorCamera.Get(); }
+
+	UFUNCTION(BlueprintPure, Category = "AC130|Sensor")
+	UAC130SensorComponent* GetSensorComponent() const { return SensorComponent.Get(); }
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> OrbitRoot;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UCameraComponent> SensorCamera;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UAC130SensorComponent> SensorComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Orbit")
 	float CurrentOrbitAngleDeg = 0.0f;
@@ -63,7 +73,7 @@ protected:
 	FVector SlewOffset = FVector::ZeroVector;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
-	float CurrentFOV = 60.0f;
+	float CurrentFOV = 38.0f;
 
 private:
 	float GetOrbitRadiusCm() const;
