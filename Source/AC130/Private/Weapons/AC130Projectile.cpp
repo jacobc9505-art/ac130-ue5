@@ -24,6 +24,7 @@ AAC130Projectile::AAC130Projectile()
 	TracerMesh->SetBoundsScale(4.0f);
 	TracerMesh->SetRenderCustomDepth(true);
 	TracerMesh->SetCustomDepthStencilValue(1);
+	TracerMesh->SetVisibility(false, false);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMeshFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	if (SphereMeshFinder.Succeeded())
@@ -78,10 +79,13 @@ void AAC130Projectile::InitializeProjectile(const FAC130WeaponSpec& InSpec, cons
 	BlastDurationSec = FMath::Max(0.40f, InSpec.BlastDurationSec);
 	TracerScale = FMath::Max(1.0f, InSpec.TracerScale);
 	Velocity = InInitialVelocity;
+	SpawnOrigin = GetActorLocation();
 	TargetImpactLocation = InTargetLocation;
 	ExpectedFlightTimeSec = FMath::Max(0.05f, InExpectedFlightTimeSec);
 	bHasImpacted = false;
+	bTracerVisible = false;
 	FlightElapsedSec = 0.0f;
+	TracerVisibleElapsedSec = 0.0f;
 	ImpactElapsedSec = 0.0f;
 
 	if (!Velocity.IsNearlyZero())
@@ -94,7 +98,9 @@ void AAC130Projectile::InitializeProjectile(const FAC130WeaponSpec& InSpec, cons
 		// 100cm-diameter sphere scaled to an unmistakably visible 18m-25m x 1.8m-3.2m tracer streak at 1414m
 		const float LengthScale = FMath::Clamp(TracerScale * 10.0f, 15.0f, 26.0f);
 		const float WidthScale = FMath::Clamp(TracerScale, 1.5f, 3.2f);
-		TracerMesh->SetRelativeScale3D(FVector(LengthScale, WidthScale, WidthScale));
+		FullTracerScale = FVector(LengthScale, WidthScale, WidthScale);
+		TracerMesh->SetRelativeScale3D(FullTracerScale * 0.25f);
+		TracerMesh->SetVisibility(false, false);
 		ApplyBrightVisualMaterial(FLinearColor(18.0f, 11.0f, 2.5f, 1.0f));
 	}
 }
@@ -119,6 +125,27 @@ void AAC130Projectile::Tick(float DeltaTime)
 	const FVector OldLocation = GetActorLocation();
 	Velocity.Z -= GravityCmPerSecSq * DeltaTime;
 	const FVector NewLocation = OldLocation + Velocity * DeltaTime;
+
+	if (TracerMesh)
+	{
+		if (!bTracerVisible)
+		{
+			const float TravelDistCm = FVector::Dist(SpawnOrigin, NewLocation);
+			if (FlightElapsedSec >= TracerRevealDelaySec || TravelDistCm >= TracerRevealTravelCm)
+			{
+				bTracerVisible = true;
+				TracerVisibleElapsedSec = 0.0f;
+				TracerMesh->SetVisibility(true, false);
+			}
+		}
+
+		if (bTracerVisible)
+		{
+			TracerVisibleElapsedSec += DeltaTime;
+			const float RampAlpha = FMath::Clamp(TracerVisibleElapsedSec / 0.06f, 0.0f, 1.0f);
+			TracerMesh->SetRelativeScale3D(FullTracerScale * FMath::Lerp(0.25f, 1.0f, RampAlpha));
+		}
+	}
 
 	if (UWorld* World = GetWorld())
 	{
@@ -168,6 +195,7 @@ void AAC130Projectile::Tick(float DeltaTime)
 void AAC130Projectile::HandleImpact(const FVector& ImpactPoint, AActor* HitActor)
 {
 	bHasImpacted = true;
+	bTracerVisible = true;
 	ImpactElapsedSec = 0.0f;
 	Velocity = FVector::ZeroVector;
 
@@ -203,6 +231,7 @@ void AAC130Projectile::HandleImpact(const FVector& ImpactPoint, AActor* HitActor
 	{
 		// Sphere mesh radius is 50cm -> scale = BlastRadiusCm / 50.0f (25mm: 5.0+, 40mm: 12.0, 105mm: 36.0)
 		const float PeakScale = FMath::Max(5.0f, BlastRadiusCm / 50.0f);
+		TracerMesh->SetVisibility(true, false);
 		TracerMesh->SetRelativeScale3D(FVector(PeakScale * 0.35f));
 		ApplyBrightVisualMaterial(FLinearColor(30.0f, 18.0f, 6.0f, 1.0f));
 	}

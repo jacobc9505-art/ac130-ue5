@@ -302,7 +302,9 @@ bool UAC130WeaponComponent::ResolveAimOriginAndTarget(FVector& OutSpawnLocation,
 
 	const FVector CamLoc = Camera->GetComponentLocation();
 	const FVector CamForward = Camera->GetForwardVector();
-	OutSpawnLocation = CamLoc + CamForward * 250.0f - FVector(0.0f, 0.0f, 120.0f);
+
+	// Spawn 50m downrange along aim ray (and 3m below sensor pod) so tracers stay clear of camera near plane
+	OutSpawnLocation = CamLoc + CamForward * 5000.0f - FVector(0.0f, 0.0f, 300.0f);
 
 	const FVector TraceEnd = CamLoc + CamForward * AimTraceRangeCm;
 	if (UWorld* World = GetWorld())
