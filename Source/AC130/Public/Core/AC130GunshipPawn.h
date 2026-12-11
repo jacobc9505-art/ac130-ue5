@@ -6,6 +6,7 @@
 
 class UAC130OrbitConfig;
 class UAC130SensorComponent;
+class UAC130WeaponComponent;
 class UCameraComponent;
 class USceneComponent;
 
@@ -56,6 +57,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AC130|Sensor")
 	UAC130SensorComponent* GetSensorComponent() const { return SensorComponent.Get(); }
 
+	UFUNCTION(BlueprintPure, Category = "AC130|Weapons")
+	UAC130WeaponComponent* GetWeaponComponent() const { return WeaponComponent.Get(); }
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> OrbitRoot;
@@ -65,6 +69,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UAC130SensorComponent> SensorComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UAC130WeaponComponent> WeaponComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Orbit")
 	float CurrentOrbitAngleDeg = 0.0f;

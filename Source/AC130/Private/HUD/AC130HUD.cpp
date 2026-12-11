@@ -9,6 +9,7 @@
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "Sensors/AC130SensorComponent.h"
+#include "Weapons/AC130WeaponComponent.h"
 
 AAC130HUD::AAC130HUD()
 {
@@ -33,8 +34,10 @@ void AAC130HUD::DrawHUD()
 	const AAC130GunshipPawn* GunshipPawn = Cast<AAC130GunshipPawn>(GetOwningPawn());
 	const UCameraComponent* SensorCamera = GunshipPawn ? GunshipPawn->GetSensorCamera() : nullptr;
 	const UAC130SensorComponent* SensorComp = GunshipPawn ? GunshipPawn->GetSensorComponent() : nullptr;
+	const UAC130WeaponComponent* WeaponComp = GunshipPawn ? GunshipPawn->GetWeaponComponent() : nullptr;
 
 	const EAC130SensorMode CurrentMode = SensorComp ? SensorComp->GetCurrentSensorMode() : EAC130SensorMode::Daylight;
+	const EAC130WeaponType ActiveWeapon = WeaponComp ? WeaponComp->GetCurrentWeapon() : EAC130WeaponType::Cannon25mm;
 	const FResolvedHUDStyle Style = ResolveStyle(CurrentMode);
 
 	float CurrentFOV = 38.0f;
@@ -57,10 +60,13 @@ void AAC130HUD::DrawHUD()
 		HeadingDeg = FRotator::ClampAxis(PC->GetControlRotation().Yaw);
 	}
 
+	const float SlantRangeMeters = ComputeSlantRangeMeters(GunshipPawn, SensorCamera);
+
 	DrawCompassTape(Style, HUDFont, HeadingDeg);
-	DrawReticle(Style, HUDFont, CurrentFOV);
+	DrawReticle(Style, HUDFont, CurrentFOV, ActiveWeapon);
 	DrawSensorBadge(Style, HUDFont, CurrentMode);
-	DrawTelemetryBlock(Style, HUDFont, GunshipPawn, SensorCamera);
+	DrawTelemetryBlock(Style, HUDFont, GunshipPawn, SensorCamera, SlantRangeMeters);
+	DrawWeaponPanel(Style, HUDFont, WeaponComp, SlantRangeMeters);
 }
 
 AAC130HUD::FResolvedHUDStyle AAC130HUD::ResolveStyle(EAC130SensorMode Mode) const
@@ -100,60 +106,134 @@ AAC130HUD::FResolvedHUDStyle AAC130HUD::ResolveStyle(EAC130SensorMode Mode) cons
 	default:
 		break;
 	}
-	BaseColor.A = 0.90f;
+	BaseColor.A = 0.92f;
 	Style.ForegroundColor = BaseColor;
 	return Style;
 }
 
-void AAC130HUD::DrawReticle(const FResolvedHUDStyle& Style, UFont* Font, float CurrentFOV)
+float AAC130HUD::ComputeSlantRangeMeters(const AAC130GunshipPawn* GunshipPawn, const UCameraComponent* Camera) const
 {
-	const float CX = Canvas->ClipX * 0.5f;
-	const float CY = Canvas->ClipY * 0.5f;
-	const float Gap = Style.ReticleCenterGap;
-	const float Arm = Style.ReticleArmLength;
-	const float Thickness = Style.ReticleLineThickness;
-
-	// Main crosshair arms with open center gap
-	DrawShadowedLine(CX - Gap - Arm, CY, CX - Gap, CY, Style, Thickness);
-	DrawShadowedLine(CX + Gap, CY, CX + Gap + Arm, CY, Style, Thickness);
-	DrawShadowedLine(CX, CY - Gap - Arm, CX, CY - Gap, Style, Thickness);
-	DrawShadowedLine(CX, CY + Gap, CX, CY + Gap + Arm, Style, Thickness);
-
-	// Mil-dot / stadia ticks along each arm
-	if (Style.ReticleTickCount > 0)
+	if (!Camera)
 	{
-		const float HalfTick = Style.ReticleTickLength * 0.5f;
-		const float Step = Arm / static_cast<float>(Style.ReticleTickCount + 1);
-		for (int32 Index = 1; Index <= Style.ReticleTickCount; ++Index)
+		return -1.0f;
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		const FVector CamLoc = Camera->GetComponentLocation();
+		const FVector TraceEnd = CamLoc + Camera->GetForwardVector() * MaxRangeTraceCm;
+
+		FHitResult Hit;
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(AC130HUDRangeTrace), true);
+		if (GunshipPawn)
 		{
-			const float Dist = Gap + Step * static_cast<float>(Index);
-			const float TickHalf = (Index % 2 == 0) ? HalfTick : (HalfTick * 0.65f);
-			DrawShadowedLine(CX - Dist, CY - TickHalf, CX - Dist, CY + TickHalf, Style, 1.0f);
-			DrawShadowedLine(CX + Dist, CY - TickHalf, CX + Dist, CY + TickHalf, Style, 1.0f);
-			DrawShadowedLine(CX - TickHalf, CY - Dist, CX + TickHalf, CY - Dist, Style, 1.0f);
-			DrawShadowedLine(CX - TickHalf, CY + Dist, CX + TickHalf, CY + Dist, Style, 1.0f);
+			QueryParams.AddIgnoredActor(GunshipPawn);
+		}
+
+		if (World->LineTraceSingleByChannel(Hit, CamLoc, TraceEnd, ECC_Visibility, QueryParams))
+		{
+			return Hit.Distance * 0.01f;
 		}
 	}
 
-	// Outer framing brackets
-	const float BoxHalfW = Gap + Arm + 26.0f;
-	const float BoxHalfH = Gap + Arm + 18.0f;
-	const float CornerLen = 14.0f;
+	return -1.0f;
+}
+
+void AAC130HUD::DrawReticle(const FResolvedHUDStyle& Style, UFont* Font, float CurrentFOV, EAC130WeaponType ActiveWeapon)
+{
+	const float CX = Canvas->ClipX * 0.5f;
+	const float CY = Canvas->ClipY * 0.5f;
+	const float Thickness = Style.ReticleLineThickness;
+
+	float Gap = Style.ReticleCenterGap;
+	float Arm = Style.ReticleArmLength;
+	int32 TickCount = Style.ReticleTickCount;
+	float BoxPadW = 26.0f;
+	float BoxPadH = 18.0f;
+	float CornerLen = 14.0f;
+
+	switch (ActiveWeapon)
+	{
+	case EAC130WeaponType::Cannon25mm:
+		Gap = FMath::Max(6.0f, Style.ReticleCenterGap * 0.70f);
+		Arm = Style.ReticleArmLength * 0.78f;
+		TickCount = FMath::Min(Style.ReticleTickCount, 3);
+		BoxPadW = 16.0f;
+		BoxPadH = 12.0f;
+		CornerLen = 10.0f;
+		break;
+
+	case EAC130WeaponType::Howitzer105mm:
+		Gap = Style.ReticleCenterGap * 1.35f;
+		Arm = Style.ReticleArmLength * 1.25f;
+		TickCount = Style.ReticleTickCount;
+		BoxPadW = 38.0f;
+		BoxPadH = 28.0f;
+		CornerLen = 20.0f;
+		break;
+
+	case EAC130WeaponType::Bofors40mm:
+	default:
+		break;
+	}
+
+	// Main crosshair arms with 2px dark outline
+	DrawOutlinedLine(CX - Gap - Arm, CY, CX - Gap, CY, Style, Thickness);
+	DrawOutlinedLine(CX + Gap, CY, CX + Gap + Arm, CY, Style, Thickness);
+	DrawOutlinedLine(CX, CY - Gap - Arm, CX, CY - Gap, Style, Thickness);
+	DrawOutlinedLine(CX, CY + Gap, CX, CY + Gap + Arm, Style, Thickness);
+
+	// Mil-dot / stadia ticks along each arm
+	if (TickCount > 0)
+	{
+		const float HalfTick = Style.ReticleTickLength * 0.5f;
+		const float Step = Arm / static_cast<float>(TickCount + 1);
+		for (int32 Index = 1; Index <= TickCount; ++Index)
+		{
+			const float Dist = Gap + Step * static_cast<float>(Index);
+			const float TickHalf = (Index % 2 == 0) ? HalfTick : (HalfTick * 0.65f);
+			DrawOutlinedLine(CX - Dist, CY - TickHalf, CX - Dist, CY + TickHalf, Style, 1.0f);
+			DrawOutlinedLine(CX + Dist, CY - TickHalf, CX + Dist, CY + TickHalf, Style, 1.0f);
+			DrawOutlinedLine(CX - TickHalf, CY - Dist, CX + TickHalf, CY - Dist, Style, 1.0f);
+			DrawOutlinedLine(CX - TickHalf, CY + Dist, CX + TickHalf, CY + Dist, Style, 1.0f);
+		}
+	}
+
+	// 105mm wide outer blast-ring segmented octagon
+	if (ActiveWeapon == EAC130WeaponType::Howitzer105mm)
+	{
+		const float BlastRingRadius = Gap + Arm * 0.72f;
+		constexpr int32 RingSegments = 16;
+		for (int32 Seg = 0; Seg < RingSegments; Seg += 2)
+		{
+			const float A0 = (2.0f * PI * static_cast<float>(Seg)) / static_cast<float>(RingSegments);
+			const float A1 = (2.0f * PI * static_cast<float>(Seg + 1)) / static_cast<float>(RingSegments);
+			const float X0 = CX + FMath::Cos(A0) * BlastRingRadius;
+			const float Y0 = CY + FMath::Sin(A0) * BlastRingRadius;
+			const float X1 = CX + FMath::Cos(A1) * BlastRingRadius;
+			const float Y1 = CY + FMath::Sin(A1) * BlastRingRadius;
+			DrawOutlinedLine(X0, Y0, X1, Y1, Style, 1.25f);
+		}
+	}
+
+	// Outer framing brackets with strong dark outline
+	const float BoxHalfW = Gap + Arm + BoxPadW;
+	const float BoxHalfH = Gap + Arm + BoxPadH;
 
 	// Top-left
-	DrawShadowedLine(CX - BoxHalfW, CY - BoxHalfH, CX - BoxHalfW + CornerLen, CY - BoxHalfH, Style, Thickness);
-	DrawShadowedLine(CX - BoxHalfW, CY - BoxHalfH, CX - BoxHalfW, CY - BoxHalfH + CornerLen, Style, Thickness);
+	DrawOutlinedLine(CX - BoxHalfW, CY - BoxHalfH, CX - BoxHalfW + CornerLen, CY - BoxHalfH, Style, Thickness);
+	DrawOutlinedLine(CX - BoxHalfW, CY - BoxHalfH, CX - BoxHalfW, CY - BoxHalfH + CornerLen, Style, Thickness);
 	// Top-right
-	DrawShadowedLine(CX + BoxHalfW, CY - BoxHalfH, CX + BoxHalfW - CornerLen, CY - BoxHalfH, Style, Thickness);
-	DrawShadowedLine(CX + BoxHalfW, CY - BoxHalfH, CX + BoxHalfW, CY - BoxHalfH + CornerLen, Style, Thickness);
+	DrawOutlinedLine(CX + BoxHalfW, CY - BoxHalfH, CX + BoxHalfW - CornerLen, CY - BoxHalfH, Style, Thickness);
+	DrawOutlinedLine(CX + BoxHalfW, CY - BoxHalfH, CX + BoxHalfW, CY - BoxHalfH + CornerLen, Style, Thickness);
 	// Bottom-left
-	DrawShadowedLine(CX - BoxHalfW, CY + BoxHalfH, CX - BoxHalfW + CornerLen, CY + BoxHalfH, Style, Thickness);
-	DrawShadowedLine(CX - BoxHalfW, CY + BoxHalfH, CX - BoxHalfW, CY + BoxHalfH - CornerLen, Style, Thickness);
+	DrawOutlinedLine(CX - BoxHalfW, CY + BoxHalfH, CX - BoxHalfW + CornerLen, CY + BoxHalfH, Style, Thickness);
+	DrawOutlinedLine(CX - BoxHalfW, CY + BoxHalfH, CX - BoxHalfW, CY + BoxHalfH - CornerLen, Style, Thickness);
 	// Bottom-right
-	DrawShadowedLine(CX + BoxHalfW, CY + BoxHalfH, CX + BoxHalfW - CornerLen, CY + BoxHalfH, Style, Thickness);
-	DrawShadowedLine(CX + BoxHalfW, CY + BoxHalfH, CX + BoxHalfW, CY + BoxHalfH - CornerLen, Style, Thickness);
+	DrawOutlinedLine(CX + BoxHalfW, CY + BoxHalfH, CX + BoxHalfW - CornerLen, CY + BoxHalfH, Style, Thickness);
+	DrawOutlinedLine(CX + BoxHalfW, CY + BoxHalfH, CX + BoxHalfW, CY + BoxHalfH - CornerLen, Style, Thickness);
 
-	// Live FOV / Zoom readout beneath bottom-right bracket
+	// Live FOV / Zoom readout in subtle dark backing pill beneath bottom-right bracket
 	const TCHAR* ZoomTag = TEXT("WIDE");
 	if (CurrentFOV <= 16.0f)
 	{
@@ -165,7 +245,20 @@ void AAC130HUD::DrawReticle(const FResolvedHUDStyle& Style, UFont* Font, float C
 	}
 
 	const FString FOVText = FString::Printf(TEXT("%s  %.1f\u00B0"), ZoomTag, CurrentFOV);
-	DrawShadowedText(FOVText, CX + BoxHalfW - 4.0f, CY + BoxHalfH + 8.0f, Style, Font, Style.FontScale * 0.95f, true, false);
+	const float FOVScale = Style.FontScale * 0.95f;
+	float TextW = 0.0f;
+	float TextH = 0.0f;
+	GetTextSize(FOVText, TextW, TextH, Font, FOVScale);
+
+	const float PillPadX = 6.0f;
+	const float PillPadY = 3.0f;
+	const float PillW = TextW + PillPadX * 2.0f;
+	const float PillH = TextH + PillPadY * 2.0f;
+	const float PillX = CX + BoxHalfW - PillW;
+	const float PillY = CY + BoxHalfH + 6.0f;
+
+	DrawPanelBox(PillX, PillY, PillW, PillH, Style);
+	DrawShadowedText(FOVText, PillX + PillW * 0.5f, PillY + PillH * 0.5f, Style, Font, FOVScale, true, true);
 }
 
 void AAC130HUD::DrawCompassTape(const FResolvedHUDStyle& Style, UFont* Font, float HeadingDeg)
@@ -179,7 +272,6 @@ void AAC130HUD::DrawCompassTape(const FResolvedHUDStyle& Style, UFont* Font, flo
 	const float LeftX = CX - HalfW;
 	const float RightX = CX + HalfW;
 
-	// Subtle dark backing strip and baseline
 	DrawRect(Style.PanelBackgroundColor, LeftX, TapeTop, TapeW, TapeH);
 	DrawShadowedLine(LeftX, TapeBottom, RightX, TapeBottom, Style, 1.25f);
 
@@ -215,11 +307,9 @@ void AAC130HUD::DrawCompassTape(const FResolvedHUDStyle& Style, UFont* Font, flo
 		}
 	}
 
-	// Center index marker
-	DrawShadowedLine(CX, TapeBottom + 1.0f, CX - 5.0f, TapeBottom + 7.0f, Style, 1.5f);
-	DrawShadowedLine(CX, TapeBottom + 1.0f, CX + 5.0f, TapeBottom + 7.0f, Style, 1.5f);
+	DrawOutlinedLine(CX, TapeBottom + 1.0f, CX - 5.0f, TapeBottom + 7.0f, Style, 1.5f);
+	DrawOutlinedLine(CX, TapeBottom + 1.0f, CX + 5.0f, TapeBottom + 7.0f, Style, 1.5f);
 
-	// Center numeric heading box
 	const int32 DisplayHeading = FMath::RoundToInt(HeadingDeg) % 360;
 	const FString HeadingText = FString::Printf(TEXT("HDG %03d\u00B0"), DisplayHeading);
 	const float BoxW = 86.0f;
@@ -247,7 +337,7 @@ void AAC130HUD::DrawSensorBadge(const FResolvedHUDStyle& Style, UFont* Font, EAC
 	DrawShadowedText(HintText, X + 10.0f, Y + 25.0f, Style, Font, Style.FontScale * 0.80f, false, false);
 }
 
-void AAC130HUD::DrawTelemetryBlock(const FResolvedHUDStyle& Style, UFont* Font, const AAC130GunshipPawn* GunshipPawn, const UCameraComponent* Camera)
+void AAC130HUD::DrawTelemetryBlock(const FResolvedHUDStyle& Style, UFont* Font, const AAC130GunshipPawn* GunshipPawn, const UCameraComponent* Camera, float SlantRangeMeters)
 {
 	const float X = 24.0f;
 	const float W = 176.0f;
@@ -268,31 +358,67 @@ void AAC130HUD::DrawTelemetryBlock(const FResolvedHUDStyle& Style, UFont* Font, 
 
 	if (Camera)
 	{
-		const FVector CamLoc = Camera->GetComponentLocation();
 		const FRotator CamRot = Camera->GetComponentRotation();
 		ElText = FString::Printf(TEXT("EL    %+5.1f\u00B0"), CamRot.Pitch);
+	}
 
-		if (UWorld* World = GetWorld())
-		{
-			FHitResult Hit;
-			FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(AC130HUDRangeTrace), true);
-			if (GunshipPawn)
-			{
-				QueryParams.AddIgnoredActor(GunshipPawn);
-			}
-
-			const FVector TraceEnd = CamLoc + CamRot.Vector() * MaxRangeTraceCm;
-			if (World->LineTraceSingleByChannel(Hit, CamLoc, TraceEnd, ECC_Visibility, QueryParams))
-			{
-				const float RangeMeters = Hit.Distance * 0.01f;
-				RngText = FString::Printf(TEXT("RNG   %5.0f M"), RangeMeters);
-			}
-		}
+	if (SlantRangeMeters > 0.0f)
+	{
+		RngText = FString::Printf(TEXT("RNG   %5.0f M"), SlantRangeMeters);
 	}
 
 	DrawShadowedText(AltText, X + 10.0f, Y + 8.0f, Style, Font, Style.FontScale, false, false);
 	DrawShadowedText(ElText, X + 10.0f, Y + 27.0f, Style, Font, Style.FontScale, false, false);
 	DrawShadowedText(RngText, X + 10.0f, Y + 46.0f, Style, Font, Style.FontScale, false, false);
+}
+
+void AAC130HUD::DrawWeaponPanel(const FResolvedHUDStyle& Style, UFont* Font, const UAC130WeaponComponent* WeaponComp, float SlantRangeMeters)
+{
+	const float W = 242.0f;
+	const float H = 82.0f;
+	const float X = FMath::Max(24.0f, Canvas->ClipX - W - 24.0f);
+	const float Y = FMath::Max(24.0f, Canvas->ClipY - H - 24.0f);
+
+	DrawPanelBox(X, Y, W, H, Style);
+
+	const EAC130WeaponType ActiveWeapon = WeaponComp ? WeaponComp->GetCurrentWeapon() : EAC130WeaponType::Cannon25mm;
+	const FString WeaponName = GetWeaponLabel(ActiveWeapon);
+
+	FString AmmoLine = TEXT("AMMO  ---");
+	FString TofLine = TEXT("TOF   ---");
+
+	if (WeaponComp)
+	{
+		if (WeaponComp->IsReloading())
+		{
+			AmmoLine = FString::Printf(TEXT("RELOAD  %.1fS"), WeaponComp->GetReloadTimeRemaining());
+		}
+		else
+		{
+			AmmoLine = FString::Printf(TEXT("AMMO  %d/%d"), WeaponComp->GetCurrentAmmo(), WeaponComp->GetCurrentClipSize());
+		}
+
+		if (SlantRangeMeters > 0.0f)
+		{
+			const float TofSec = WeaponComp->GetEstimatedTimeOfFlight(SlantRangeMeters);
+			TofLine = FString::Printf(TEXT("TOF   %.1fS"), TofSec);
+		}
+	}
+
+	const FString HintLine = TEXT("[LMB] FIRE  [Q/F1-F3] WPN  [R] RLD");
+
+	DrawShadowedText(WeaponName, X + 10.0f, Y + 7.0f, Style, Font, Style.FontScale * 1.05f, false, false);
+	DrawShadowedText(AmmoLine, X + 10.0f, Y + 26.0f, Style, Font, Style.FontScale, false, false);
+	DrawShadowedText(TofLine, X + 10.0f, Y + 44.0f, Style, Font, Style.FontScale, false, false);
+	DrawShadowedText(HintLine, X + 10.0f, Y + 63.0f, Style, Font, Style.FontScale * 0.78f, false, false);
+}
+
+void AAC130HUD::DrawOutlinedLine(float X1, float Y1, float X2, float Y2, const FResolvedHUDStyle& Style, float Thickness)
+{
+	// 2px thicker dark outline + subtle offset for crisp readability on bright Daylight / FLIR Black-Hot
+	DrawLine(X1, Y1, X2, Y2, Style.ShadowColor, Thickness + 2.5f);
+	DrawLine(X1 + Style.ShadowOffsetPx.X, Y1 + Style.ShadowOffsetPx.Y, X2 + Style.ShadowOffsetPx.X, Y2 + Style.ShadowOffsetPx.Y, Style.ShadowColor, Thickness + 1.0f);
+	DrawLine(X1, Y1, X2, Y2, Style.ForegroundColor, Thickness);
 }
 
 void AAC130HUD::DrawShadowedLine(float X1, float Y1, float X2, float Y2, const FResolvedHUDStyle& Style, float Thickness)
@@ -347,6 +473,20 @@ FString AAC130HUD::GetSensorModeLabel(EAC130SensorMode Mode)
 	case EAC130SensorMode::Daylight:
 	default:
 		return TEXT("DAY");
+	}
+}
+
+FString AAC130HUD::GetWeaponLabel(EAC130WeaponType WeaponType)
+{
+	switch (WeaponType)
+	{
+	case EAC130WeaponType::Bofors40mm:
+		return TEXT("40MM BOFORS");
+	case EAC130WeaponType::Howitzer105mm:
+		return TEXT("105MM HOWITZER");
+	case EAC130WeaponType::Cannon25mm:
+	default:
+		return TEXT("25MM GAU-12");
 	}
 }
 

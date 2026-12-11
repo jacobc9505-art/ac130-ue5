@@ -3,6 +3,7 @@
 #include "Components/SceneComponent.h"
 #include "Data/AC130OrbitConfig.h"
 #include "Sensors/AC130SensorComponent.h"
+#include "Weapons/AC130WeaponComponent.h"
 
 namespace AC130OrbitDefaults
 {
@@ -28,6 +29,7 @@ AAC130GunshipPawn::AAC130GunshipPawn()
 	SensorCamera->bUsePawnControlRotation = false;
 
 	SensorComponent = CreateDefaultSubobject<UAC130SensorComponent>(TEXT("SensorComponent"));
+	WeaponComponent = CreateDefaultSubobject<UAC130WeaponComponent>(TEXT("WeaponComponent"));
 }
 
 void AAC130GunshipPawn::BeginPlay()

@@ -9,6 +9,8 @@
 #include "InputMappingContext.h"
 #include "Sensors/AC130SensorComponent.h"
 #include "Sensors/AC130SensorTypes.h"
+#include "Weapons/AC130WeaponComponent.h"
+#include "Weapons/AC130WeaponTypes.h"
 
 AAC130PlayerController::AAC130PlayerController()
 {
@@ -87,8 +89,8 @@ void AAC130PlayerController::PlayerTick(float DeltaTime)
 	}
 
 	float FOVDelta = 0.0f;
-	if (IsInputKeyDown(EKeys::E)) { FOVDelta -= KeyboardZoomSpeedDegPerSec * DeltaTime; }
-	if (IsInputKeyDown(EKeys::Q)) { FOVDelta += KeyboardZoomSpeedDegPerSec * DeltaTime; }
+	if (IsInputKeyDown(EKeys::E) || IsInputKeyDown(EKeys::Equals)) { FOVDelta -= KeyboardZoomSpeedDegPerSec * DeltaTime; }
+	if (IsInputKeyDown(EKeys::Z) || IsInputKeyDown(EKeys::Hyphen)) { FOVDelta += KeyboardZoomSpeedDegPerSec * DeltaTime; }
 	if (WasInputKeyJustPressed(EKeys::MouseScrollUp))   { FOVDelta -= ZoomStepDeg; }
 	if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) { FOVDelta += ZoomStepDeg; }
 
@@ -97,7 +99,7 @@ void AAC130PlayerController::PlayerTick(float DeltaTime)
 		GunshipPawn->AdjustZoom(FOVDelta);
 	}
 
-	if (WasInputKeyJustPressed(EKeys::R))
+	if (WasInputKeyJustPressed(EKeys::BackSpace))
 	{
 		GunshipPawn->ResetSlew();
 	}
@@ -123,6 +125,43 @@ void AAC130PlayerController::PlayerTick(float DeltaTime)
 		else if (WasInputKeyJustPressed(EKeys::Four))
 		{
 			SensorComp->SetSensorMode(EAC130SensorMode::NVG);
+		}
+	}
+
+	if (UAC130WeaponComponent* WeaponComp = GunshipPawn->GetWeaponComponent())
+	{
+		if (WasInputKeyJustPressed(EKeys::LeftMouseButton) || WasInputKeyJustPressed(EKeys::SpaceBar))
+		{
+			WeaponComp->StartFire();
+		}
+		if (WasInputKeyJustReleased(EKeys::LeftMouseButton) || WasInputKeyJustReleased(EKeys::SpaceBar))
+		{
+			if (!IsInputKeyDown(EKeys::LeftMouseButton) && !IsInputKeyDown(EKeys::SpaceBar))
+			{
+				WeaponComp->StopFire();
+			}
+		}
+
+		if (WasInputKeyJustPressed(EKeys::Q) || WasInputKeyJustPressed(EKeys::Tab))
+		{
+			WeaponComp->CycleWeapon();
+		}
+		else if (WasInputKeyJustPressed(EKeys::F1))
+		{
+			WeaponComp->SelectWeapon(EAC130WeaponType::Cannon25mm);
+		}
+		else if (WasInputKeyJustPressed(EKeys::F2))
+		{
+			WeaponComp->SelectWeapon(EAC130WeaponType::Bofors40mm);
+		}
+		else if (WasInputKeyJustPressed(EKeys::F3))
+		{
+			WeaponComp->SelectWeapon(EAC130WeaponType::Howitzer105mm);
+		}
+
+		if (WasInputKeyJustPressed(EKeys::R))
+		{
+			WeaponComp->Reload();
 		}
 	}
 }
