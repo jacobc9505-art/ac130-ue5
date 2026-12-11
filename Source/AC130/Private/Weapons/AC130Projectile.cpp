@@ -216,7 +216,7 @@ void AAC130Projectile::HandleImpact(const FVector& ImpactPoint, AActor* HitActor
 	UGameplayStatics::ApplyRadialDamage(
 		this,
 		BaseDamage,
-		ImpactPoint,
+		ImpactPoint + FVector(0.0f, 0.0f, 80.0f),
 		BlastRadiusCm,
 		nullptr,
 		IgnoredActors,

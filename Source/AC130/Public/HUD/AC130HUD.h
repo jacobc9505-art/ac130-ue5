@@ -63,4 +63,8 @@ private:
 	static FString GetSensorModeLabel(EAC130SensorMode Mode);
 	static FString GetWeaponLabel(EAC130WeaponType WeaponType);
 	static FString GetCompassTickLabel(int32 NormalizedDeg);
-};
+
+	TWeakObjectPtr<class AAC130TargetManager> CachedTargetManager;
+	class AAC130TargetManager* ResolveTargetManager();
+	void DrawTargetStatusPanel();
+	void DrawHitKillFeedback();};

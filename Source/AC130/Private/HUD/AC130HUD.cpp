@@ -1,4 +1,6 @@
 #include "HUD/AC130HUD.h"
+#include "AI/AC130TargetManager.h"
+#include "Kismet/GameplayStatics.h"
 #include "Camera/CameraComponent.h"
 #include "CollisionQueryParams.h"
 #include "Core/AC130GunshipPawn.h"
@@ -67,6 +69,8 @@ void AAC130HUD::DrawHUD()
 	DrawSensorBadge(Style, HUDFont, CurrentMode);
 	DrawTelemetryBlock(Style, HUDFont, GunshipPawn, SensorCamera, SlantRangeMeters);
 	DrawWeaponPanel(Style, HUDFont, WeaponComp, SlantRangeMeters);
+	DrawTargetStatusPanel();
+	DrawHitKillFeedback();
 }
 
 AAC130HUD::FResolvedHUDStyle AAC130HUD::ResolveStyle(EAC130SensorMode Mode) const
@@ -509,4 +513,115 @@ FString AAC130HUD::GetCompassTickLabel(int32 NormalizedDeg)
 		}
 		return FString();
 	}
+}
+AAC130TargetManager* AAC130HUD::ResolveTargetManager()
+{
+	if (CachedTargetManager.IsValid())
+	{
+		return CachedTargetManager.Get();
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		CachedTargetManager = Cast<AAC130TargetManager>(UGameplayStatics::GetActorOfClass(World, AAC130TargetManager::StaticClass()));
+	}
+
+	return CachedTargetManager.Get();
+}
+
+void AAC130HUD::DrawTargetStatusPanel()
+{
+	if (!Canvas)
+	{
+		return;
+	}
+
+	AAC130TargetManager* TargetMgr = ResolveTargetManager();
+	if (!TargetMgr)
+	{
+		return;
+	}
+
+	const int32 AliveCount = TargetMgr->GetAliveTargetCount();
+	const int32 TotalCount = TargetMgr->GetTotalTargetCount();
+	const int32 KillCount = TargetMgr->GetDestroyedTargetCount();
+
+	const float PanelW = 196.0f;
+	const float PanelH = 54.0f;
+	const float PanelX = Canvas->ClipX - PanelW - 22.0f;
+	const float PanelY = 18.0f;
+
+	const FLinearColor BgColor(0.02f, 0.03f, 0.04f, 0.72f);
+	const FLinearColor BorderColor(0.85f, 0.90f, 0.92f, 0.65f);
+	const FLinearColor TextColor(0.95f, 0.98f, 0.96f, 0.96f);
+
+	DrawRect(BgColor, PanelX, PanelY, PanelW, PanelH);
+	DrawLine(PanelX, PanelY, PanelX + PanelW, PanelY, BorderColor, 1.0f);
+	DrawLine(PanelX, PanelY + PanelH, PanelX + PanelW, PanelY + PanelH, BorderColor, 1.0f);
+	DrawLine(PanelX, PanelY, PanelX, PanelY + PanelH, BorderColor, 1.0f);
+	DrawLine(PanelX + PanelW, PanelY, PanelX + PanelW, PanelY + PanelH, BorderColor, 1.0f);
+
+	const FString TargetsLine = FString::Printf(TEXT("TARGETS: %d / %d"), AliveCount, TotalCount);
+	const FString KillsLine = FString::Printf(TEXT("KILLS:   %d"), KillCount);
+
+	DrawText(TargetsLine, TextColor, PanelX + 12.0f, PanelY + 8.0f, nullptr, 1.05f, false);
+	DrawText(KillsLine, TextColor, PanelX + 12.0f, PanelY + 28.0f, nullptr, 1.05f, false);
+}
+
+void AAC130HUD::DrawHitKillFeedback()
+{
+	if (!Canvas)
+	{
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	AAC130TargetManager* TargetMgr = ResolveTargetManager();
+	if (!World || !TargetMgr)
+	{
+		return;
+	}
+
+	const float Now = World->GetTimeSeconds();
+	const float KillAge = Now - TargetMgr->GetLastKillWorldTime();
+	const float HitAge = Now - TargetMgr->GetLastHitWorldTime();
+	constexpr float DisplayDurationSec = 1.5f;
+
+	FString BannerText;
+	float Age = 99.0f;
+	FLinearColor AccentColor(0.98f, 0.95f, 0.72f, 1.0f);
+
+	if (KillAge >= 0.0f && KillAge <= DisplayDurationSec)
+	{
+		BannerText = TEXT("TARGET DESTROYED");
+		Age = KillAge;
+		AccentColor = FLinearColor(1.0f, 0.38f, 0.24f, 1.0f);
+	}
+	else if (HitAge >= 0.0f && HitAge <= DisplayDurationSec)
+	{
+		BannerText = TEXT("HIT");
+		Age = HitAge;
+		AccentColor = FLinearColor(0.98f, 0.96f, 0.78f, 1.0f);
+	}
+	else
+	{
+		return;
+	}
+
+	const float FadeAlpha = (Age > 1.1f) ? FMath::Clamp(1.0f - (Age - 1.1f) / 0.4f, 0.0f, 1.0f) : 1.0f;
+	AccentColor.A = FadeAlpha;
+
+	float TextW = 0.0f;
+	float TextH = 0.0f;
+	GetTextSize(BannerText, TextW, TextH, nullptr, 1.15f);
+
+	const float CenterX = Canvas->ClipX * 0.5f;
+	const float CenterY = Canvas->ClipY * 0.5f;
+	const float PillW = TextW + 24.0f;
+	const float PillH = TextH + 10.0f;
+	const float PillX = CenterX - PillW * 0.5f;
+	const float PillY = CenterY + 68.0f;
+
+	DrawRect(FLinearColor(0.02f, 0.03f, 0.04f, 0.78f * FadeAlpha), PillX, PillY, PillW, PillH);
+	DrawText(BannerText, AccentColor, PillX + 12.0f, PillY + 5.0f, nullptr, 1.15f, false);
 }

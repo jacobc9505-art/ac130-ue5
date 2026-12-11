@@ -11,4 +11,7 @@ class AC130_API AAC130GameMode : public AGameModeBase
 
 public:
 	AAC130GameMode();
+
+protected:
+	virtual void BeginPlay() override;
 };
