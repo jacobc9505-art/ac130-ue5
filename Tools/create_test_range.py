@@ -1,10 +1,10 @@
 """
-create_test_range.py  --  Lumen AC-130 Lighting, Task 2
+create_test_range.py  --  Lumen AC-130 Lighting, Task 2 + Task 3 (Pass 1 graybox polish)
 Builds Content/AC130/Maps/L_AC130_TestRange.umap : NEUTRAL GRAYBOX ONLY.
-No materials, no stylised lighting, no thermal/NVG, no art-direction calls.
+Plain matte neutral-gray materials only, no stylised lighting, no thermal/NVG, no art-direction calls.
 
-Run (UE 5.9):
-  UnrealEditor-Cmd.exe AC130.uproject -ExecutePythonScript=Tools/create_test_range.py -unattended -nop4 -nosplash -NullRHI
+Run (UE 5.9). The map is the project's EditorStartupMap, so open a different map at launch or the umap is file-locked:
+  UnrealEditor-Cmd.exe AC130.uproject /Engine/Maps/Entry -ExecutePythonScript=Tools/create_test_range.py -unattended -nop4 -nosplash -NullRHI
 
 Units: Unreal cm. BasicShapes/Cube = 100^3 cm centred on pivot, Plane = 100x100 cm.
 Orbit geometry comes from Source/AC130 AAC130GunshipPawn defaults:
@@ -40,13 +40,33 @@ REF_SQUARE_CM = 100000.0
 
 # ---- neutral daylight + fixed exposure ---------------------------------------
 SUN_LUX = 100000.0               # physical clear-day sun, consistent with fixed EV100 below
-SUN_ROT = (-45.0, -35.0, 0.0)    # pitch, yaw, roll
-# AEM_MANUAL with physical camera: EV100 = log2(N^2 / t * 100 / ISO); f/16, 1/100 s, ISO 100 = 14.64 ("sunny 16")
-FSTOP, SHUTTER_DENOM, ISO = 16.0, 100.0, 100.0
+# Pass 1 polish: sun azimuth moved to cross-light all four bookmarks.
+# Horizontal travel dir for Yaw=115 is (-0.42, +0.91): ~65 deg off the X axis seen by cams 01/03 and ~70 deg off cam 04's 45 deg sightline.
+# (Yaw=-115 would travel almost exactly against cam 04's view, i.e. backlight it, so +115 is used.)
+SUN_ROT = (-42.0, 115.0, 0.0)    # pitch, yaw, roll
+# AEM_MANUAL with physical camera: EV100 = log2(N^2 / t * 100 / ISO).
+# Pass 0 was f/16, 1/100 s, ISO 100 = EV100 14.64. Pass 1: +1.75 stops brighter = EV100 12.89, done by shutter 1/29.68 s.
+# (auto_exposure_bias stays 0 so the stops are not double counted.)
+EXPOSURE_STOPS_BRIGHTER = 1.75
+FSTOP, ISO = 16.0, 100.0
+SHUTTER_DENOM = 100.0 / (2.0 ** EXPOSURE_STOPS_BRIGHTER)
 EXPOSURE_BIAS = 0.0
 EV100 = math.log(FSTOP * FSTOP * SHUTTER_DENOM * 100.0 / ISO, 2)
 
-RESULT = {"status": "FAIL", "errors": [], "bookmarks": [], "actors": 0, "ev100": EV100}
+# ---- neutral matte materials (linear BaseColor) -------------------------------
+MAT_DIR = "/Game/AC130/Materials/Graybox"
+MASTER = "M_Graybox_Matte"
+GRAYS = {   # instance name -> linear gray
+    "MI_Graybox_Ground": 0.13,
+    "MI_Graybox_RefStrip": 0.22,
+    "MI_Graybox_Pad": 0.24,
+    "MI_Graybox_Wall": 0.34,
+    "MI_Graybox_Building": 0.54,
+    "MI_Graybox_Mast": 0.70,
+    "MI_Graybox_Vehicle": 0.06,
+}
+
+RESULT = {"status": "FAIL", "errors": [], "bookmarks": [], "materials": {}, "assignments": {}, "actors": 0, "ev100": EV100, "shutter_denom": SHUTTER_DENOM, "sun_rot_pyr": list(SUN_ROT)}
 
 
 def say(msg):
@@ -118,6 +138,58 @@ def main():
     need(gm_class is not None, "could not load GameMode class " + GAMEMODE_PATH + " (is the AC130 module built?)")
     say("GameMode class: %s" % gm_class.get_name())
 
+    # ---- materials (before the level; saved on their own) ------------------------
+    eal = unreal.EditorAssetLibrary
+    mel = unreal.MaterialEditingLibrary
+    at = unreal.AssetToolsHelpers.get_asset_tools()
+    eal.make_directory(MAT_DIR)
+    master_path = MAT_DIR + "/" + MASTER
+    if eal.does_asset_exist(master_path):
+        need(eal.delete_asset(master_path), "could not delete old " + master_path)
+    master = at.create_asset(MASTER, MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    need(master is not None, "could not create " + master_path)
+    col = mel.create_material_expression(master, unreal.MaterialExpressionVectorParameter, -600, -200)
+    setp(col, "parameter_name", "BaseColor")
+    setp(col, "default_value", unreal.LinearColor(r=0.5, g=0.5, b=0.5, a=1.0))
+    need(mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR), "BaseColor connect failed")
+    for yy, (prop, val) in enumerate(((unreal.MaterialProperty.MP_ROUGHNESS, 0.9),
+                                      (unreal.MaterialProperty.MP_METALLIC, 0.0),
+                                      (unreal.MaterialProperty.MP_SPECULAR, 0.1))):
+        k = mel.create_material_expression(master, unreal.MaterialExpressionConstant, -600, 100 + 150 * yy)
+        setp(k, "r", val)
+        need(mel.connect_material_property(k, "", prop), "connect failed for %s" % prop)
+    mel.recompile_material(master)
+    need(eal.save_asset(master_path, False), "save failed " + master_path)
+    say("master material saved: " + master_path + " (BaseColor param, Roughness 0.9, Metallic 0.0, Specular 0.1)")
+    mis = {}
+    for mi_name, g in GRAYS.items():
+        mp = MAT_DIR + "/" + mi_name
+        if eal.does_asset_exist(mp):
+            need(eal.delete_asset(mp), "could not delete old " + mp)
+        mi = at.create_asset(mi_name, MAT_DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        need(mi is not None, "could not create " + mp)
+        try:
+            mel.set_material_instance_parent(mi, master)
+        except Exception as exc:  # noqa
+            warn("set_material_instance_parent: %s -> using parent property" % exc)
+            setp(mi, "parent", master)
+        mel.set_material_instance_vector_parameter_value(mi, "BaseColor", unreal.LinearColor(r=g, g=g, b=g, a=1.0))
+        try:
+            mel.update_material_instance(mi)
+        except Exception as exc:  # noqa
+            warn("update_material_instance: %s" % exc)
+        try:
+            back = mel.get_material_instance_vector_parameter_value(mi, "BaseColor")
+            ok_rb = abs(back.r - g) < 1e-4
+        except Exception as exc:  # noqa
+            warn("readback unavailable: %s" % exc)
+            ok_rb = True
+        need(ok_rb, "BaseColor readback mismatch on " + mi_name)
+        need(eal.save_asset(mp, False), "save failed " + mp)
+        mis[mi_name] = mi
+        RESULT["materials"][mi_name] = g
+        say("material instance saved: %s BaseColor linear %.2f" % (mp, g))
+
     # ---- new level ------------------------------------------------------------
     need(les.new_level(MAP_PATH), "new_level(%s) returned False" % MAP_PATH)
     say("new level created: " + MAP_PATH)
@@ -142,7 +214,7 @@ def main():
                 warn("folder path: %s" % exc)
         return a
 
-    def mesh_actor(label, mesh, location_cm, scale, yaw=0.0, folder="Graybox"):
+    def mesh_actor(label, mesh, location_cm, scale, yaw=0.0, folder="Graybox", mat="MI_Graybox_Building"):
         a = spawn(unreal.StaticMeshActor, vec(*location_cm), rot(0, yaw, 0), label, folder)
         comp = a.static_mesh_component
         comp.set_static_mesh(mesh)
@@ -151,36 +223,39 @@ def main():
         except Exception as exc:  # noqa
             warn("mobility: %s" % exc)
         a.set_actor_scale3d(vec(*scale))
+        comp.set_material(0, mis[mat])
+        need(comp.get_material(0) is not None and comp.get_material(0).get_name() == mat, "material assign failed on " + label)
+        RESULT["assignments"][label] = mat
         return a
 
-    def box(label, cx_m, cy_m, size_x_m, size_y_m, h_m, yaw=0.0, folder="Graybox"):
+    def box(label, cx_m, cy_m, size_x_m, size_y_m, h_m, yaw=0.0, folder="Graybox", mat="MI_Graybox_Building"):
         # Cube is 1 m on a side, centred on its pivot -> scale == metres, centre Z = h/2 so bottom sits on Z=0
-        return mesh_actor(label, cube, (cx_m * 100.0, cy_m * 100.0, h_m * 50.0), (size_x_m, size_y_m, h_m), yaw, folder)
+        return mesh_actor(label, cube, (cx_m * 100.0, cy_m * 100.0, h_m * 50.0), (size_x_m, size_y_m, h_m), yaw, folder, mat)
 
     # ---- ground + reference square -------------------------------------------
     s = GROUND_SIZE_CM / 100.0
-    mesh_actor("GB_Ground_6km", plane, (0, 0, 0), (s, s, 1.0), 0.0, "Graybox/Ground")
+    mesh_actor("GB_Ground_6km", plane, (0, 0, 0), (s, s, 1.0), 0.0, "Graybox/Ground", "MI_Graybox_Ground")
     half = REF_SQUARE_CM / 2.0 / 100.0   # metres
     for lab, cx, cy, sx, sy in (("N", 0, half, 1000, 10), ("S", 0, -half, 1000, 10),
                                 ("E", half, 0, 10, 1000), ("W", -half, 0, 10, 1000)):
-        box("GB_Ref1km_" + lab, cx, cy, sx, sy, 0.3, 0.0, "Graybox/Ground")
+        box("GB_Ref1km_" + lab, cx, cy, sx, sy, 0.3, 0.0, "Graybox/Ground", "MI_Graybox_RefStrip")
 
     # ---- compound (metres) ----------------------------------------------------
-    box("GB_Pad_Courtyard", 0, 0, 20, 20, 0.3, 0, "Graybox/Compound")
-    box("GB_Mast_Origin", 0, 0, 1, 1, 15, 0, "Graybox/Compound")
-    box("GB_Wall_N", 0, 40, 100, 1, 3, 0, "Graybox/Compound")
-    box("GB_Wall_S", 0, -40, 100, 1, 3, 0, "Graybox/Compound")
-    box("GB_Wall_E", 50, 0, 1, 80, 3, 0, "Graybox/Compound")
-    box("GB_Wall_W", -50, 0, 1, 80, 3, 0, "Graybox/Compound")
-    box("GB_Bldg_A_8m", -25, 15, 20, 12, 8, 0, "Graybox/Buildings")
-    box("GB_Bldg_B_10m", 20, 22, 15, 15, 10, 0, "Graybox/Buildings")
-    box("GB_Bldg_C_4m", -20, -25, 25, 10, 4, 0, "Graybox/Buildings")
-    box("GB_Bldg_D_6m", 28, -18, 12, 12, 6, 0, "Graybox/Buildings")
-    box("GB_Bldg_E_7m", 38, 6, 10, 8, 7, 0, "Graybox/Buildings")
-    box("GB_Veh_1", 15, -28, 5, 2.5, 2, 0, "Graybox/Vehicles")
-    box("GB_Veh_2", -8, 30, 5, 2.5, 2, 90, "Graybox/Vehicles")
-    box("GB_Veh_3", 40, -32, 5, 2.5, 2, 30, "Graybox/Vehicles")
-    box("GB_Veh_4", -42, 2, 5, 2.5, 2, 0, "Graybox/Vehicles")
+    box("GB_Pad_Courtyard", 0, 0, 20, 20, 0.3, 0, "Graybox/Compound", "MI_Graybox_Pad")
+    box("GB_Mast_Origin", 0, 0, 1, 1, 15, 0, "Graybox/Compound", "MI_Graybox_Mast")
+    box("GB_Wall_N", 0, 40, 100, 1, 3, 0, "Graybox/Compound", "MI_Graybox_Wall")
+    box("GB_Wall_S", 0, -40, 100, 1, 3, 0, "Graybox/Compound", "MI_Graybox_Wall")
+    box("GB_Wall_E", 50, 0, 1, 80, 3, 0, "Graybox/Compound", "MI_Graybox_Wall")
+    box("GB_Wall_W", -50, 0, 1, 80, 3, 0, "Graybox/Compound", "MI_Graybox_Wall")
+    box("GB_Bldg_A_8m", -25, 15, 20, 12, 8, 0, "Graybox/Buildings", "MI_Graybox_Building")
+    box("GB_Bldg_B_10m", 20, 22, 15, 15, 10, 0, "Graybox/Buildings", "MI_Graybox_Building")
+    box("GB_Bldg_C_4m", -20, -25, 25, 10, 4, 0, "Graybox/Buildings", "MI_Graybox_Building")
+    box("GB_Bldg_D_6m", 28, -18, 12, 12, 6, 0, "Graybox/Buildings", "MI_Graybox_Building")
+    box("GB_Bldg_E_7m", 38, 6, 10, 8, 7, 0, "Graybox/Buildings", "MI_Graybox_Building")
+    box("GB_Veh_1", 15, -28, 5, 2.5, 2, 0, "Graybox/Vehicles", "MI_Graybox_Vehicle")
+    box("GB_Veh_2", -8, 30, 5, 2.5, 2, 90, "Graybox/Vehicles", "MI_Graybox_Vehicle")
+    box("GB_Veh_3", 40, -32, 5, 2.5, 2, 30, "Graybox/Vehicles", "MI_Graybox_Vehicle")
+    box("GB_Veh_4", -42, 2, 5, 2.5, 2, 0, "Graybox/Vehicles", "MI_Graybox_Vehicle")
 
     # ---- neutral daylight -----------------------------------------------------
     sun = spawn(unreal.DirectionalLight, vec(0, 0, 50000), rot(*SUN_ROT), "Sun_Neutral", "Lighting")
@@ -190,6 +265,8 @@ def main():
         sc.set_mobility(unreal.ComponentMobility.MOVABLE)
     except Exception as exc:  # noqa
         warn("sun mobility: %s" % exc)
+    sr = sun.get_actor_rotation()
+    say("sun actor rotation read back: P=%.3f Y=%.3f R=%.3f" % (sr.pitch, sr.yaw, sr.roll))
     setp(sc, "intensity", SUN_LUX)
     setp(sc, "light_color", unreal.Color(r=255, g=255, b=255, a=255))
     setp(sc, "atmosphere_sun_light", True)
@@ -232,7 +309,8 @@ def main():
     setp(st, "override_vignette_intensity", True, False)
     setp(st, "vignette_intensity", 0.0, False)
     ppv.set_editor_property("settings", st)
-    say("PPV exposure: AEM_MANUAL f/%.0f 1/%.0fs ISO %.0f -> EV100 %.2f, bias %.1f, motion blur 0" % (FSTOP, SHUTTER_DENOM, ISO, EV100, EXPOSURE_BIAS))
+    say("PPV exposure: AEM_MANUAL f/%.0f 1/%.2fs ISO %.0f -> EV100 %.2f (+%.2f stops vs pass 0), bias %.1f, motion blur 0, vignette 0" % (FSTOP, SHUTTER_DENOM, ISO, EV100, EXPOSURE_STOPS_BRIGHTER, EXPOSURE_BIAS))
+    say("sun rotation P=%.1f Y=%.1f R=%.1f" % SUN_ROT)
 
     # ---- world settings -------------------------------------------------------
     world = ues.get_editor_world()
@@ -244,10 +322,10 @@ def main():
 
     # ---- camera bookmarks -----------------------------------------------------
     marks = [
-        ("AC130_CamBookmark_01_OrbitHigh", (ORBIT_RADIUS, 0.0, ORBIT_ALT), DEFAULT_FOV),
+        ("AC130_CamBookmark_01_OrbitHigh", (ORBIT_RADIUS, 0.0, ORBIT_ALT), 38.0),
         ("AC130_CamBookmark_02_OrbitZoomed", (ORBIT_RADIUS, 0.0, ORBIT_ALT), 12.0),
-        ("AC130_CamBookmark_03_OrbitOpposite", (-ORBIT_RADIUS, 0.0, ORBIT_ALT), DEFAULT_FOV),
-        ("AC130_CamBookmark_04_Overview", (-60000.0, -60000.0, 60000.0), 75.0),
+        ("AC130_CamBookmark_03_OrbitOpposite", (-ORBIT_RADIUS, 0.0, ORBIT_ALT), 38.0),
+        ("AC130_CamBookmark_04_Overview", (-60000.0, -60000.0, 60000.0), 45.0),
     ]
     for name, loc, fov in marks:
         need(fov >= MIN_FOV, "FOV below game MinFOV")
