@@ -3,15 +3,32 @@
 #include "Core/AC130GunshipPawn.h"
 #include "Data/AC130SensorConfig.h"
 #include "Materials/MaterialInterface.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace AC130SensorDefaults
+{
+	static const TCHAR* DefaultSensorConfigPath = TEXT("/Game/AC130/Data/DA_SensorConfig_OptionA.DA_SensorConfig_OptionA");
+}
 
 UAC130SensorComponent::UAC130SensorComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+
+	static ConstructorHelpers::FObjectFinder<UAC130SensorConfig> DefaultConfigFinder(AC130SensorDefaults::DefaultSensorConfigPath);
+	if (DefaultConfigFinder.Succeeded())
+	{
+		SensorConfig = DefaultConfigFinder.Object;
+	}
 }
 
 void UAC130SensorComponent::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (!SensorConfig)
+	{
+		SensorConfig = LoadObject<UAC130SensorConfig>(nullptr, AC130SensorDefaults::DefaultSensorConfigPath);
+	}
 
 	ApplyCurrentMode();
 }

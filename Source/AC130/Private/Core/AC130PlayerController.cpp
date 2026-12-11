@@ -3,6 +3,7 @@
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "GameFramework/HUD.h"
 #include "InputAction.h"
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
@@ -54,6 +55,14 @@ void AAC130PlayerController::SetupInputComponent()
 void AAC130PlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+
+	if (WasInputKeyJustPressed(EKeys::H))
+	{
+		if (AHUD* PlayerHUD = GetHUD())
+		{
+			PlayerHUD->ShowHUD();
+		}
+	}
 
 	if (DefaultMappingContext != nullptr)
 	{
