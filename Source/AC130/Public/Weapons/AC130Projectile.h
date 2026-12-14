@@ -95,6 +95,8 @@ private:
 	float FlightElapsedSec = 0.0f;
 	float TracerVisibleElapsedSec = 0.0f;
 	float ImpactElapsedSec = 0.0f;
+	float VfxFlightElapsedSec = 0.0f;
+	float VfxTravelDistCm = 0.0f;
 
 	UMaterialInterface* GetTracerMaterialFor(EAC130WeaponType Type) const;
 	UMaterialInterface* GetExplosionMaterialFor(EAC130WeaponType Type) const;

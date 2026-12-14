@@ -21,10 +21,11 @@ public:
 
 	virtual void Tick(float DeltaTime) override;
 
-	void InitializeImpact(EAC130WeaponType InWeaponType, float InBlastRadiusCm);
+	/** InBlastDurationSec: the projectile's bloom duration, used to start 40mm/105mm dust when the fireball's shrink phase begins. */
+	void InitializeImpact(EAC130WeaponType InWeaponType, float InBlastRadiusCm, float InBlastDurationSec);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VFX")
-	float ShockwaveDurationSec = 0.6f;
+	float ShockwaveDurationSec = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VFX")
 	float DustDurationSec = 3.0f;
@@ -62,6 +63,8 @@ protected:
 
 private:
 	float ElapsedSec = 0.0f;
+	float DustDelaySec = 0.0f;
+	bool bDustStarted = false;
 	bool bHasShockwave = false;
 	bool bInitialized = false;
 };

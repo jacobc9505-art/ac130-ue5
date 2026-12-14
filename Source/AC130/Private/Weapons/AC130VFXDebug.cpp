@@ -289,13 +289,13 @@ namespace AC130VFXDebug
 		{
 			DumpActor(S->Tag + TEXT("_wreck"), T, W, V, Fireballs, S->GroundZ, TEXT("WreckSmoke"));
 		}
-		if (S->bShots && (S->Sample == 4 || S->Sample == 10))
+		if (S->bShots && (S->Sample == 4 || S->Sample == 10 || S->Sample == 16))
 		{
 			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("VFXDump") / FString::Printf(TEXT("%s_s%02d.png"), *S->Tag, S->Sample));
 			FScreenshotRequest::RequestScreenshot(File, false, false);
 			UE_LOG(LogTemp, Display, TEXT("AC130_VFXDUMP %s screenshot %s"), *S->Tag, *File);
 		}
-		if (++S->Sample > 10) { Finish(S); }
+		if (++S->Sample > 16) { Finish(S); }
 	}
 
 	static void Begin(const TSharedPtr<FSession>& S)
@@ -344,7 +344,8 @@ namespace AC130VFXDebug
 			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			if (AAC130ImpactVFX* Vfx = World->SpawnActor<AAC130ImpactVFX>(AAC130ImpactVFX::StaticClass(), FVector(Aim.X, Aim.Y, GroundZ), FRotator::ZeroRotator, P))
 			{
-				Vfx->InitializeImpact(S->Weapon, Radius);
+				const float BlastDur = S->Weapon == EAC130WeaponType::Howitzer105mm ? 1.55f : (S->Weapon == EAC130WeaponType::Bofors40mm ? 1.25f : 0.90f);
+				Vfx->InitializeImpact(S->Weapon, Radius, BlastDur);
 				S->Vfx = Vfx;
 			}
 		}

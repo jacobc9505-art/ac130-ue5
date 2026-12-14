@@ -52,13 +52,25 @@ AAC130ImpactVFX::AAC130ImpactVFX()
 	if (DustFinder.Succeeded()) { DustMat = DustFinder.Object; }
 }
 
-void AAC130ImpactVFX::InitializeImpact(EAC130WeaponType InWeaponType, float InBlastRadiusCm)
+void AAC130ImpactVFX::InitializeImpact(EAC130WeaponType InWeaponType, float InBlastRadiusCm, float InBlastDurationSec)
 {
 	const float RadiusCm = FMath::Max(100.0f, InBlastRadiusCm);
 	ElapsedSec = 0.0f;
 	bInitialized = true;
 	SetActorRotation(FRotator::ZeroRotator);
-	SetLifeSpan(HardLifetimeSec);
+
+	// 40mm/105mm dust starts when the fireball's shrink phase begins (end of rise + peak hold in AAC130Projectile::UpdateBlastFlash).
+	// 25mm dust is unchanged: starts at impact.
+	DustDelaySec = 0.0f;
+	if (InWeaponType != EAC130WeaponType::Cannon25mm)
+	{
+		const float BlastDuration = FMath::Max(0.40f, InBlastDurationSec);
+		const float ExpandTime = FMath::Min(0.15f, BlastDuration * 0.15f);
+		const float HoldTime = FMath::Min(0.60f, BlastDuration * 0.40f);
+		DustDelaySec = ExpandTime + HoldTime;
+	}
+	bDustStarted = (DustDelaySec <= 0.0f);
+	SetLifeSpan(HardLifetimeSec + DustDelaySec);
 
 	// Shockwave: flat ground ring (Plane lies in XY, normal +Z), outer radius ~2.5x blast radius => plane width 5x radius
 	UMaterialInterface* ShockParent = nullptr;
@@ -100,12 +112,12 @@ void AAC130ImpactVFX::InitializeImpact(EAC130WeaponType InWeaponType, float InBl
 		DustMeshA->SetMaterial(0, DustMID);
 		DustMeshA->SetRelativeLocationAndRotation(Center, FRotationMatrix::MakeFromXY(FVector(1.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, -1.0f)).Rotator());
 		DustMeshA->SetRelativeScale3D(Scale);
-		DustMeshA->SetVisibility(true, false);
+		DustMeshA->SetVisibility(bDustStarted, false);
 
 		DustMeshB->SetMaterial(0, DustMID);
 		DustMeshB->SetRelativeLocationAndRotation(Center, FRotationMatrix::MakeFromXY(FVector(0.0f, 1.0f, 0.0f), FVector(0.0f, 0.0f, -1.0f)).Rotator());
 		DustMeshB->SetRelativeScale3D(Scale);
-		DustMeshB->SetVisibility(true, false);
+		DustMeshB->SetVisibility(bDustStarted, false);
 	}
 	else
 	{
@@ -122,7 +134,9 @@ void AAC130ImpactVFX::Tick(float DeltaTime)
 		return;
 	}
 
-	ElapsedSec += DeltaTime;
+	// Frame-stall guard: ring + dust clocks advance by at most 1/30s per tick. SetLifeSpan failsafe stays on real time.
+	const float VfxDelta = FMath::Min(DeltaTime, 1.0f / 30.0f);
+	ElapsedSec += VfxDelta;
 
 	if (bHasShockwave && ShockwaveMID && ShockwaveMesh)
 	{
@@ -135,12 +149,20 @@ void AAC130ImpactVFX::Tick(float DeltaTime)
 		}
 	}
 
-	if (DustMID)
+	const float DustElapsedSec = ElapsedSec - DustDelaySec;
+	if (!bDustStarted && DustElapsedSec >= 0.0f)
 	{
-		DustMID->SetScalarParameterValue(TEXT("Progress"), FMath::Clamp(ElapsedSec / FMath::Max(0.05f, DustDurationSec), 0.0f, 1.0f));
+		bDustStarted = true;
+		if (DustMeshA) { DustMeshA->SetVisibility(true, false); }
+		if (DustMeshB) { DustMeshB->SetVisibility(true, false); }
 	}
 
-	if (ElapsedSec >= DustDurationSec)
+	if (DustMID)
+	{
+		DustMID->SetScalarParameterValue(TEXT("Progress"), bDustStarted ? FMath::Clamp(DustElapsedSec / FMath::Max(0.05f, DustDurationSec), 0.0f, 1.0f) : 0.0f);
+	}
+
+	if (DustElapsedSec >= DustDurationSec)
 	{
 		Destroy();
 	}

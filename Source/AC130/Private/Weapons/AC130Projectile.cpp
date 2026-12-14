@@ -11,6 +11,9 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Weapons/AC130ImpactVFX.h"
 
+// Frame-stall guard: VFX clocks advance by at most 1/30s per tick, so a hitch slows an effect instead of skipping it.
+static constexpr float AC130MaxVfxDeltaSec = 1.0f / 30.0f;
+
 #define AC130_VFX_MI(Name) TEXT("/Game/AC130/Materials/VFX/Instances/" Name "." Name)
 
 AAC130Projectile::AAC130Projectile()
@@ -100,6 +103,8 @@ void AAC130Projectile::InitializeProjectile(const FAC130WeaponSpec& InSpec, cons
 	FlightElapsedSec = 0.0f;
 	TracerVisibleElapsedSec = 0.0f;
 	ImpactElapsedSec = 0.0f;
+	VfxFlightElapsedSec = 0.0f;
+	VfxTravelDistCm = 0.0f;
 
 	if (!Velocity.IsNearlyZero())
 	{
@@ -154,10 +159,14 @@ void AAC130Projectile::Tick(float DeltaTime)
 
 	if (TracerMesh)
 	{
+		// Tracer reveal (timer, distance, ramp) runs on the stall-guarded VFX clock; flight/ballistics above stay on real time
+		const float VfxDelta = FMath::Min(DeltaTime, AC130MaxVfxDeltaSec);
+		VfxFlightElapsedSec += VfxDelta;
+		VfxTravelDistCm += FVector::Dist(OldLocation, NewLocation) * ((DeltaTime > KINDA_SMALL_NUMBER) ? FMath::Min(1.0f, VfxDelta / DeltaTime) : 1.0f);
+
 		if (!bTracerVisible)
 		{
-			const float TravelDistCm = FVector::Dist(SpawnOrigin, NewLocation);
-			if (FlightElapsedSec >= TracerRevealDelaySec || TravelDistCm >= TracerRevealTravelCm)
+			if (VfxFlightElapsedSec >= TracerRevealDelaySec || VfxTravelDistCm >= TracerRevealTravelCm)
 			{
 				bTracerVisible = true;
 				TracerVisibleElapsedSec = 0.0f;
@@ -167,7 +176,7 @@ void AAC130Projectile::Tick(float DeltaTime)
 
 		if (bTracerVisible)
 		{
-			TracerVisibleElapsedSec += DeltaTime;
+			TracerVisibleElapsedSec += VfxDelta;
 			const float RampAlpha = FMath::Clamp(TracerVisibleElapsedSec / 0.06f, 0.0f, 1.0f);
 			TracerMesh->SetRelativeScale3D(FullTracerScale * FMath::Lerp(0.25f, 1.0f, RampAlpha));
 		}
@@ -289,14 +298,15 @@ void AAC130Projectile::HandleImpact(const FVector& ImpactPoint, AActor* HitActor
 		VfxParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		if (AAC130ImpactVFX* ImpactVfx = World->SpawnActor<AAC130ImpactVFX>(AAC130ImpactVFX::StaticClass(), ImpactPoint, FRotator::ZeroRotator, VfxParams))
 		{
-			ImpactVfx->InitializeImpact(WeaponType, BlastRadiusCm);
+			ImpactVfx->InitializeImpact(WeaponType, BlastRadiusCm, BlastDurationSec);
 		}
 	}
 }
 
 void AAC130Projectile::UpdateBlastFlash(float DeltaTime)
 {
-	ImpactElapsedSec += DeltaTime;
+	// Stall-guarded bloom clock (Progress + scale envelope). The SetLifeSpan failsafe stays on real time.
+	ImpactElapsedSec += FMath::Min(DeltaTime, AC130MaxVfxDeltaSec);
 	if (ImpactElapsedSec >= BlastDurationSec)
 	{
 		Destroy();
