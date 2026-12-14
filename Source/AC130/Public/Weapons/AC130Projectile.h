@@ -43,14 +43,40 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> RootScene;
 
+	/** Cylinder; local -Z points along travel so mesh V=1 (cylinder bottom) is the bright nose of M_VFX_TracerStreak. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> TracerMesh;
+
+	/** Sphere explosion core shown at impact. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> BlastMesh;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> BaseVisualMaterial = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> DynamicVisualMaterial = nullptr;
+	TObjectPtr<UMaterialInterface> TracerMat25 = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> TracerMat40 = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> TracerMat105 = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> ExplosionMat25 = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> ExplosionMat40 = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> ExplosionMat105 = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> TracerMID = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ExplosionMID = nullptr;
 
 private:
 	EAC130WeaponType WeaponType = EAC130WeaponType::Cannon25mm;
@@ -70,7 +96,8 @@ private:
 	float TracerVisibleElapsedSec = 0.0f;
 	float ImpactElapsedSec = 0.0f;
 
-	void ApplyBrightVisualMaterial(const FLinearColor& BrightColor);
+	UMaterialInterface* GetTracerMaterialFor(EAC130WeaponType Type) const;
+	UMaterialInterface* GetExplosionMaterialFor(EAC130WeaponType Type) const;
 	void HandleImpact(const FVector& ImpactPoint, AActor* HitActor);
 	void UpdateBlastFlash(float DeltaTime);
 };

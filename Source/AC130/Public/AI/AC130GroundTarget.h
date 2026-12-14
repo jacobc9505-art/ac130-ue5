@@ -72,6 +72,18 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> CookOffMesh;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> WreckSmokeA;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> WreckSmokeB;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> WreckSmokeMaterial = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> WreckSmokeMID = nullptr;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> CubeMesh = nullptr;
 
@@ -109,6 +121,7 @@ private:
 
 	void ApplySilhouetteAndThermal();
 	void HandleDestroyed();
+	void ActivateWreckSmoke();
 	void UpdatePatrol(float DeltaTime);
 	void UpdateCookOff(float DeltaTime);
 };

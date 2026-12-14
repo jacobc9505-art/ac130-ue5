@@ -9,6 +9,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Weapons/AC130ImpactVFX.h"
+
+#define AC130_VFX_MI(Name) TEXT("/Game/AC130/Materials/VFX/Instances/" Name "." Name)
 
 AAC130Projectile::AAC130Projectile()
 {
@@ -25,50 +28,60 @@ AAC130Projectile::AAC130Projectile()
 	TracerMesh->SetRenderCustomDepth(true);
 	TracerMesh->SetCustomDepthStencilValue(1);
 	TracerMesh->SetVisibility(false, false);
+	// Cylinder local -Z -> actor +X (travel direction); cylinder V runs 0 (top, +Z) -> 1 (bottom, -Z) = nose
+	TracerMesh->SetRelativeRotation(FRotationMatrix::MakeFromZX(FVector(-1.0f, 0.0f, 0.0f), FVector(0.0f, 0.0f, 1.0f)).Rotator());
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMeshFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	if (SphereMeshFinder.Succeeded())
-	{
-		TracerMesh->SetStaticMesh(SphereMeshFinder.Object);
-	}
+	BlastMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BlastMesh"));
+	BlastMesh->SetupAttachment(RootScene);
+	BlastMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BlastMesh->SetCastShadow(false);
+	BlastMesh->SetBoundsScale(4.0f);
+	BlastMesh->SetRenderCustomDepth(true);
+	BlastMesh->SetCustomDepthStencilValue(1);
+	BlastMesh->SetVisibility(false, false);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (CylinderFinder.Succeeded()) { TracerMesh->SetStaticMesh(CylinderFinder.Object); }
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (SphereFinder.Succeeded()) { BlastMesh->SetStaticMesh(SphereFinder.Object); }
 
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BasicMatFinder(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	if (BasicMatFinder.Succeeded())
+	if (BasicMatFinder.Succeeded()) { BaseVisualMaterial = BasicMatFinder.Object; }
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Tracer25Finder(AC130_VFX_MI("MI_VFX_Tracer_25mm"));
+	if (Tracer25Finder.Succeeded()) { TracerMat25 = Tracer25Finder.Object; }
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Tracer40Finder(AC130_VFX_MI("MI_VFX_Tracer_40mm"));
+	if (Tracer40Finder.Succeeded()) { TracerMat40 = Tracer40Finder.Object; }
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Tracer105Finder(AC130_VFX_MI("MI_VFX_Tracer_105mm"));
+	if (Tracer105Finder.Succeeded()) { TracerMat105 = Tracer105Finder.Object; }
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Explosion25Finder(AC130_VFX_MI("MI_VFX_Explosion_25mm"));
+	if (Explosion25Finder.Succeeded()) { ExplosionMat25 = Explosion25Finder.Object; }
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Explosion40Finder(AC130_VFX_MI("MI_VFX_Explosion_40mm"));
+	if (Explosion40Finder.Succeeded()) { ExplosionMat40 = Explosion40Finder.Object; }
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Explosion105Finder(AC130_VFX_MI("MI_VFX_Explosion_105mm"));
+	if (Explosion105Finder.Succeeded()) { ExplosionMat105 = Explosion105Finder.Object; }
+}
+
+UMaterialInterface* AAC130Projectile::GetTracerMaterialFor(EAC130WeaponType Type) const
+{
+	switch (Type)
 	{
-		BaseVisualMaterial = BasicMatFinder.Object;
-		TracerMesh->SetMaterial(0, BaseVisualMaterial);
+	case EAC130WeaponType::Howitzer105mm: return TracerMat105;
+	case EAC130WeaponType::Bofors40mm:    return TracerMat40;
+	default:                              return TracerMat25;
 	}
 }
 
-void AAC130Projectile::ApplyBrightVisualMaterial(const FLinearColor& BrightColor)
+UMaterialInterface* AAC130Projectile::GetExplosionMaterialFor(EAC130WeaponType Type) const
 {
-	if (!TracerMesh)
+	switch (Type)
 	{
-		return;
+	case EAC130WeaponType::Howitzer105mm: return ExplosionMat105;
+	case EAC130WeaponType::Bofors40mm:    return ExplosionMat40;
+	default:                              return ExplosionMat25;
 	}
-
-	if (!BaseVisualMaterial)
-	{
-		BaseVisualMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	}
-
-	if (BaseVisualMaterial && !DynamicVisualMaterial)
-	{
-		DynamicVisualMaterial = UMaterialInstanceDynamic::Create(BaseVisualMaterial, this);
-		if (DynamicVisualMaterial)
-		{
-			TracerMesh->SetMaterial(0, DynamicVisualMaterial);
-		}
-	}
-
-	if (DynamicVisualMaterial)
-	{
-		DynamicVisualMaterial->SetVectorParameterValue(TEXT("Color"), BrightColor);
-	}
-
-	TracerMesh->SetRenderCustomDepth(true);
-	TracerMesh->SetCustomDepthStencilValue(1);
-	TracerMesh->MarkRenderStateDirty();
 }
 
 void AAC130Projectile::InitializeProjectile(const FAC130WeaponSpec& InSpec, const FVector& InInitialVelocity, const FVector& InTargetLocation, float InExpectedFlightTimeSec)
@@ -95,13 +108,26 @@ void AAC130Projectile::InitializeProjectile(const FAC130WeaponSpec& InSpec, cons
 
 	if (TracerMesh)
 	{
-		// 100cm-diameter sphere scaled to an unmistakably visible 18m-25m x 1.8m-3.2m tracer streak at 1414m
+		// Same streak size as before (15m-26m long x 1.5m-3.2m wide); cylinder is 100cm tall/wide, length on local Z
 		const float LengthScale = FMath::Clamp(TracerScale * 10.0f, 15.0f, 26.0f);
 		const float WidthScale = FMath::Clamp(TracerScale, 1.5f, 3.2f);
-		FullTracerScale = FVector(LengthScale, WidthScale, WidthScale);
+		FullTracerScale = FVector(WidthScale, WidthScale, LengthScale);
 		TracerMesh->SetRelativeScale3D(FullTracerScale * 0.25f);
 		TracerMesh->SetVisibility(false, false);
-		ApplyBrightVisualMaterial(FLinearColor(18.0f, 11.0f, 2.5f, 1.0f));
+
+		UMaterialInterface* TracerParent = GetTracerMaterialFor(WeaponType);
+		if (!TracerParent)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("AC130_VFX_MISSING: tracer material for Weapon=%d, using BasicShapeMaterial"), static_cast<int32>(WeaponType));
+			TracerParent = BaseVisualMaterial;
+		}
+		if (TracerParent)
+		{
+			TracerMID = UMaterialInstanceDynamic::Create(TracerParent, this);
+			TracerMesh->SetMaterial(0, TracerMID);
+		}
+		TracerMesh->SetRenderCustomDepth(true);
+		TracerMesh->SetCustomDepthStencilValue(1);
 	}
 }
 
@@ -195,9 +221,10 @@ void AAC130Projectile::Tick(float DeltaTime)
 void AAC130Projectile::HandleImpact(const FVector& ImpactPoint, AActor* HitActor)
 {
 	bHasImpacted = true;
-	bTracerVisible = true;
 	ImpactElapsedSec = 0.0f;
 	Velocity = FVector::ZeroVector;
+	// Hard failsafe: projectile never outlives its bloom by more than 1s
+	SetLifeSpan(BlastDurationSec + 1.0f);
 
 	UE_LOG(LogTemp, Display, TEXT("AC130_IMPACT: Weapon=%d Loc=(%.0f,%.0f,%.0f) TOF=%.2fs"),
 		static_cast<int32>(WeaponType), ImpactPoint.X, ImpactPoint.Y, ImpactPoint.Z, FlightElapsedSec);
@@ -229,11 +256,41 @@ void AAC130Projectile::HandleImpact(const FVector& ImpactPoint, AActor* HitActor
 
 	if (TracerMesh)
 	{
+		TracerMesh->SetVisibility(false, false);
+	}
+
+	if (BlastMesh)
+	{
+		UMaterialInterface* ExplosionParent = GetExplosionMaterialFor(WeaponType);
+		if (!ExplosionParent)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("AC130_VFX_MISSING: explosion material for Weapon=%d, using BasicShapeMaterial"), static_cast<int32>(WeaponType));
+			ExplosionParent = BaseVisualMaterial;
+		}
+		if (ExplosionParent)
+		{
+			ExplosionMID = UMaterialInstanceDynamic::Create(ExplosionParent, this);
+			ExplosionMID->SetScalarParameterValue(TEXT("Progress"), 0.0f);
+			BlastMesh->SetMaterial(0, ExplosionMID);
+		}
+
 		// Sphere mesh radius is 50cm -> scale = BlastRadiusCm / 50.0f (25mm: 5.0+, 40mm: 12.0, 105mm: 36.0)
 		const float PeakScale = FMath::Max(5.0f, BlastRadiusCm / 50.0f);
-		TracerMesh->SetVisibility(true, false);
-		TracerMesh->SetRelativeScale3D(FVector(PeakScale * 0.35f));
-		ApplyBrightVisualMaterial(FLinearColor(30.0f, 18.0f, 6.0f, 1.0f));
+		BlastMesh->SetRelativeScale3D(FVector(PeakScale * 0.35f));
+		BlastMesh->SetRenderCustomDepth(true);
+		BlastMesh->SetCustomDepthStencilValue(1);
+		BlastMesh->SetVisibility(true, false);
+	}
+
+	// Ground shockwave (40mm/105mm) + dust puff live on their own short-lived actor
+	if (UWorld* World = GetWorld())
+	{
+		FActorSpawnParameters VfxParams;
+		VfxParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AAC130ImpactVFX* ImpactVfx = World->SpawnActor<AAC130ImpactVFX>(AAC130ImpactVFX::StaticClass(), ImpactPoint, FRotator::ZeroRotator, VfxParams))
+		{
+			ImpactVfx->InitializeImpact(WeaponType, BlastRadiusCm);
+		}
 	}
 }
 
@@ -246,7 +303,12 @@ void AAC130Projectile::UpdateBlastFlash(float DeltaTime)
 		return;
 	}
 
-	if (TracerMesh)
+	if (ExplosionMID)
+	{
+		ExplosionMID->SetScalarParameterValue(TEXT("Progress"), FMath::Clamp(ImpactElapsedSec / BlastDurationSec, 0.0f, 1.0f));
+	}
+
+	if (BlastMesh)
 	{
 		// Rapid expand over 0.15s, hold bright peak for 0.60s (scaled proportionally if BlastDurationSec < 1.55s), shrink out over remainder
 		const float ExpandTime = FMath::Min(0.15f, BlastDurationSec * 0.15f);
@@ -269,6 +331,6 @@ void AAC130Projectile::UpdateBlastFlash(float DeltaTime)
 			ScaleFactor = FMath::Lerp(1.0f, 0.08f, ShrinkAlpha);
 		}
 
-		TracerMesh->SetRelativeScale3D(FVector(PeakScale * ScaleFactor));
+		BlastMesh->SetRelativeScale3D(FVector(PeakScale * ScaleFactor));
 	}
 }

@@ -43,6 +43,32 @@ AAC130GroundTarget::AAC130GroundTarget()
 	CookOffMesh->SetBoundsScale(4.0f);
 	CookOffMesh->SetVisibility(false, false);
 
+	WreckSmokeA = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WreckSmokeA"));
+	WreckSmokeB = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WreckSmokeB"));
+	for (UStaticMeshComponent* SmokeComp : { WreckSmokeA.Get(), WreckSmokeB.Get() })
+	{
+		SmokeComp->SetupAttachment(RootScene);
+		SmokeComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		SmokeComp->SetCastShadow(false);
+		SmokeComp->SetRenderCustomDepth(false);
+		SmokeComp->SetBoundsScale(2.0f);
+		SmokeComp->SetUsingAbsoluteRotation(true);
+		SmokeComp->SetVisibility(false, false);
+	}
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	if (PlaneFinder.Succeeded())
+	{
+		WreckSmokeA->SetStaticMesh(PlaneFinder.Object);
+		WreckSmokeB->SetStaticMesh(PlaneFinder.Object);
+	}
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> WreckSmokeFinder(TEXT("/Game/AC130/Materials/VFX/Instances/MI_VFX_Smoke_Wreck.MI_VFX_Smoke_Wreck"));
+	if (WreckSmokeFinder.Succeeded())
+	{
+		WreckSmokeMaterial = WreckSmokeFinder.Object;
+	}
+
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (CubeFinder.Succeeded())
 	{
@@ -414,5 +440,49 @@ void AAC130GroundTarget::HandleDestroyed()
 		CookOffMesh->MarkRenderStateDirty();
 	}
 
+	ActivateWreckSmoke();
+
 	OnTargetDestroyed.Broadcast(this, TargetKind, Loc);
+}
+void AAC130GroundTarget::ActivateWreckSmoke()
+{
+	if (!WreckSmokeA || !WreckSmokeB)
+	{
+		return;
+	}
+
+	if (!WreckSmokeMaterial)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("AC130_VFX_MISSING: MI_VFX_Smoke_Wreck"));
+		return;
+	}
+
+	WreckSmokeMID = UMaterialInstanceDynamic::Create(WreckSmokeMaterial, this);
+	WreckSmokeMID->SetScalarParameterValue(TEXT("Progress"), 0.0f);
+	// Plane local Y -> world -Z makes mesh V increase downward; M_VFX_SmokePlume pans toward lower V for positive ScrollSpeed => rises
+	const float DefaultScroll = WreckSmokeMID->K2_GetScalarParameterValue(TEXT("ScrollSpeed"));
+	WreckSmokeMID->SetScalarParameterValue(TEXT("ScrollSpeed"), FMath::Abs(DefaultScroll));
+
+	float WidthCm = 750.0f;
+	float HeightCm = 2500.0f;
+	switch (TargetKind)
+	{
+	case EAC130TargetKind::ArmoredVehicle: WidthCm = 900.0f; HeightCm = 3000.0f; break;
+	case EAC130TargetKind::Infantry:       WidthCm = 300.0f; HeightCm = 900.0f;  break;
+	default: break;
+	}
+
+	const FVector Scale(WidthCm / 100.0f, HeightCm / 100.0f, 1.0f);
+	const FVector WorldCenter = GetActorLocation() + FVector(0.0f, 0.0f, HeightCm * 0.5f + 50.0f);
+	const FVector Down(0.0f, 0.0f, -1.0f);
+
+	WreckSmokeA->SetMaterial(0, WreckSmokeMID);
+	WreckSmokeA->SetWorldLocationAndRotation(WorldCenter, FRotationMatrix::MakeFromXY(FVector(1.0f, 0.0f, 0.0f), Down).Rotator());
+	WreckSmokeA->SetWorldScale3D(Scale);
+	WreckSmokeA->SetVisibility(true, false);
+
+	WreckSmokeB->SetMaterial(0, WreckSmokeMID);
+	WreckSmokeB->SetWorldLocationAndRotation(WorldCenter, FRotationMatrix::MakeFromXY(FVector(0.0f, 1.0f, 0.0f), Down).Rotator());
+	WreckSmokeB->SetWorldScale3D(Scale);
+	WreckSmokeB->SetVisibility(true, false);
 }
